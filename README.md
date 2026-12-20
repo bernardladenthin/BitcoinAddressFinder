@@ -261,7 +261,7 @@ deliberately **not constant-time** (speed over side-channel resistance — see t
 Each Find-mode producer batch covers **`2^batchSizeInBits`** consecutive private keys (the field is a **log₂ exponent**, not a raw key count). For each batch the CPU:
 
 1. Pulls a candidate private key from the configured key producer.
-2. **Aligns** the candidate DOWN to a `2^batchSizeInBits` boundary &#x2014; the low `batchSizeInBits` bits are cleared so the result is a multiple of `2^batchSizeInBits`. This produces the `secretBase`. Source: [`KeyUtility.alignDown`](src/main/java/net/ladenthin/bitcoinaddressfinder/KeyUtility.java) and [`AbstractProducer.createSecretBase`](src/main/java/net/ladenthin/bitcoinaddressfinder/AbstractProducer.java).
+2. **Aligns** the candidate DOWN to a `2^batchSizeInBits` boundary &#x2014; the low `batchSizeInBits` bits are cleared so the result is a multiple of `2^batchSizeInBits`. This produces the `secretBase`. Source: [`KeyUtility.alignDown`](src/main/java/net/ladenthin/bitcoinaddressfinder/util/KeyUtility.java) and [`AbstractProducer.createSecretBase`](src/main/java/net/ladenthin/bitcoinaddressfinder/producer/AbstractProducer.java).
 3. Submits `secretBase` (plus the configured `keysPerWorkItem`) to the GPU.
 
 The OpenCL kernel then evaluates `secretBase + i` for `i &#x2208; [0, 2^batchSizeInBits)` in parallel across all GPU work-items, so the batch covers `2^batchSizeInBits` consecutive keys cleanly without gap or overlap.
@@ -762,6 +762,7 @@ The importer supports reading multiple `.txt` or `.text` files, each containing 
 
 * **P2SH** – Pay to Script Hash
   Base58-encoded address type used for multisig and other script-based spending conditions.
+  ⚠️ **Imported, but never matched:** a P2SH address is the hash of a script, and the finder checks only the hash160 of each key's public key. That includes the `3…` nested SegWit addresses (P2SH-P2WPKH) of BIP49 wallets, which a single key does determine; checking them is open work (see `TODO.md`).
 
 * **P2WPKH** – Pay to Witness Public Key Hash
   Native SegWit v0 address, encoded in **Bech32**. One private key deterministically produces one address.
@@ -1714,7 +1715,7 @@ The OpenCL kernel then uses that single key as a **base key**, incrementing the 
 
 For technical details, see:
 - [`KeyProducerJavaBip39.java`](https://github.com/bernardladenthin/BitcoinAddressFinder/blob/main/src/main/java/net/ladenthin/bitcoinaddressfinder/keyproducer/KeyProducerJavaBip39.java)
-- [`BIP39KeyProducer.java`](https://github.com/bernardladenthin/BitcoinAddressFinder/blob/main/src/main/java/net/ladenthin/bitcoinaddressfinder/BIP39KeyProducer.java#L46)
+- [`BIP39KeyProducer.java`](https://github.com/bernardladenthin/BitcoinAddressFinder/blob/main/src/main/java/net/ladenthin/bitcoinaddressfinder/keyproducer/BIP39KeyProducer.java)
 
 
 #### Performance Benchmarks

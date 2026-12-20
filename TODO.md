@@ -63,6 +63,34 @@ it is done, as for every other item in this file.
   result -- so a halt mid-drain only cuts the tuner's own cleanup short. Give `TuneConfiguration` the same
   budget if its cleanup ever matters (a `Finder.shutdownBudgetSeconds`-like reading of its consumer).
 
+### Nested SegWit addresses (`3…`, P2SH-P2WPKH) are imported but no key can match them
+
+Raised by [discussion #433](https://github.com/bernardladenthin/BitcoinAddressFinder/discussions/433)
+("Does this only check the 1st receive address?", 2026-12-20). Per candidate key `ConsumerJava` looks
+up two hash160 values, of the uncompressed and of the compressed public key. That covers `1…`
+(P2PKH, both encodings) and `bc1q…` (P2WPKH: its witness program is the compressed key's hash160). A
+`3…` address of a BIP49 wallet is the hash160 of the redeem script `0x00 0x14 ‖ hash160(compressed
+pubkey)`, which the consumer never computes: `AddressTxtLine` imports such an address as
+`P2PKH_OR_P2SH`, and it can only be found by a hash160 collision.
+
+What a fix needs:
+- **The third hash:** `hash160(0x0014 ‖ hash160(compressed))`, i.e. one more SHA-256 over 22 bytes
+  plus one RIPEMD-160 per key, and a third `containsAddress` lookup. `getCheckedKeys()` documents
+  "two per candidate"; the statistics and the tuner's net-throughput reading count that.
+- **The GPU path:** the kernel writes X, Y and the two hash160 values per key (`CHUNK_SIZE_*`,
+  `OUTPUT_ENTRY_*` in `OpenClKernelConstants`, 104-byte chunks); the third hash means a new chunk
+  layout and a third probe in the GPU filters (`FUSE_8` / `FUSE_16`), so the survivor rate rises with it.
+- **The hit:** `core.Hit` carries only `compressed`; a nested SegWit hit needs its address type, and
+  `BatchResultJsonFormatter`'s wire format a field for it.
+- **A switch:** it costs throughput for every run whose database holds no `3…` address, so off unless
+  configured. Turning it on by the database's content is not possible as it is: the import gives `1…`
+  and `3…` the same type (`P2PKH_OR_P2SH`), no persistence stores a type, and the database holds bare
+  hash160 values.
+- **Measure** keys/s before and after on CPU and GPU, and say in the README what it costs.
+
+With it, the BIP39 key producer on a BIP49 path (`M/49H/0H/0H/0`) becomes useful; until then no
+address of a BIP49 wallet can be found. The README's P2SH entry says so; remove that note with the fix.
+
 ### Persistence backends (genuinely open work)
 
 Implementation of `BLOOM` / `HASHSET` / `TRUNCATED_LONG_64` /
