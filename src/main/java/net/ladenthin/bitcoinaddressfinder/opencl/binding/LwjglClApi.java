@@ -101,7 +101,7 @@ public class LwjglClApi implements ClApi {
             for (int i = 0; i < count; i++) {
                 platformIds.add(new ClPlatformId(platforms.get(i)));
             }
-            return platformIds;
+            return List.copyOf(platformIds);
         }
     }
 
@@ -149,7 +149,7 @@ public class LwjglClApi implements ClApi {
             for (int i = 0; i < count; i++) {
                 deviceIds.add(new ClDeviceId(devices.get(i)));
             }
-            return deviceIds;
+            return List.copyOf(deviceIds);
         }
     }
 
