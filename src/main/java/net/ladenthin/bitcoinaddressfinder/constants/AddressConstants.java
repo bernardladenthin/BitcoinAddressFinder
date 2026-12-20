@@ -48,4 +48,17 @@ public final class AddressConstants {
      * <a href="https://github.com/bitcoin/bips/blob/master/bip-0350.mediawiki">BIP-350</a>.
      */
     public static final int WITNESS_VERSION_1 = 1;
+
+    /** Script opcode {@code OP_0}: pushes an empty vector; in a witness program it is witness version 0. */
+    public static final int OP_0 = 0x00;
+
+    /** Script opcode that pushes the next 20 bytes ({@code OP_PUSHBYTES_20}), the length of a hash160. */
+    public static final int OP_PUSHBYTES_20 = 0x14;
+
+    /**
+     * Length of the redeem script of a nested SegWit (P2SH-P2WPKH) output: {@code OP_0 OP_PUSHBYTES_20
+     * <hash160 of the compressed public key>}, defined in
+     * <a href="https://github.com/bitcoin/bips/blob/master/bip-0141.mediawiki#p2wpkh-nested-in-bip16-p2sh">BIP-141</a>.
+     */
+    public static final int P2WPKH_REDEEM_SCRIPT_NUM_BYTES = 2 + 20;
 }

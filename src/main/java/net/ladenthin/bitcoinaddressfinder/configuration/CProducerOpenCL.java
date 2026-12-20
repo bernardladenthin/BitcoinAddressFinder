@@ -5,6 +5,7 @@ package net.ladenthin.bitcoinaddressfinder.configuration;
 
 import static org.lwjgl.opencl.CL10.CL_DEVICE_TYPE_ALL;
 
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import lombok.EqualsAndHashCode;
 import lombok.ToString;
 import org.jspecify.annotations.Nullable;
@@ -106,6 +107,23 @@ public class CProducerOpenCL extends CProducer {
      * {@code CL_DEVICE_MAX_MEM_ALLOC_SIZE} has room for it.
      */
     public GpuFilterType gpuFilterType = GpuFilterType.FUSE_8;
+
+    /**
+     * Whether the kernel also computes the nested SegWit (P2SH-P2WPKH, {@code 3…}) script hash of every key
+     * and lets the key through the GPU filter when it passes.
+     * <p>
+     * <b>Not a configuration-file setting:</b> {@code Finder} copies {@code consumerJava.enableP2shP2wpkh}
+     * into every OpenCL producer, so the GPU filter and the consumer always check the same hashes. A
+     * producer that let keys through for a hash the consumer does not look up would only waste lookups; a
+     * consumer that looks up a hash the GPU filter does not know would miss every such key in compact mode.
+     * <p>
+     * When {@code true} the kernel is built with {@code -D CHECK_P2SH_P2WPKH}. The output entry is
+     * unchanged: the script hash is a function of the compressed key hash the entry already carries, so the
+     * consumer derives it from there. Only compact mode computes it on the GPU; in full-transfer mode the
+     * consumer computes it for every key.
+     */
+    @JsonIgnore
+    public boolean checkP2shP2wpkh = false;
 
     /**
      * Selects the modular-inverse implementation compiled into the OpenCL kernel.

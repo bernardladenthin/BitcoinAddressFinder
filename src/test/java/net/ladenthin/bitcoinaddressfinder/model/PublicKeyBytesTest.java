@@ -30,6 +30,7 @@ import org.bitcoinj.base.LegacyAddress;
 import org.bitcoinj.base.Network;
 import org.bitcoinj.crypto.ECKey;
 import org.bitcoinj.crypto.internal.CryptoUtils;
+import org.bitcoinj.script.ScriptBuilder;
 import org.junit.jupiter.api.Test;
 
 public class PublicKeyBytesTest {
@@ -490,6 +491,83 @@ public class PublicKeyBytesTest {
 
         // assert
         assertThat(result.length, is(equalTo(OpenClKernelConstants.RIPEMD160_HASH_NUM_BYTES)));
+    }
+    // </editor-fold>
+
+    // <editor-fold defaultstate="collapsed" desc="getP2shP2wpkhScriptHash">
+    /**
+     * Private key at {@code m/49'/0'/0'/0/0} of the mnemonic "abandon abandon abandon abandon abandon abandon
+     * abandon abandon abandon abandon abandon about" (empty passphrase).
+     */
+    private static final BigInteger BIP49_REFERENCE_PRIVATE_KEY =
+            new BigInteger("508c73a06f6b6c817238ba61be232f5080ea4616c54f94771156934666d38ee3", 16);
+
+    /** The published nested SegWit (P2SH-P2WPKH) address of {@link #BIP49_REFERENCE_PRIVATE_KEY}. */
+    private static final String BIP49_REFERENCE_ADDRESS = "37VucYSaXLCAsxYyAPfbSi9eh4iEcbShgf";
+
+    @Test
+    public void getP2shP2wpkhScriptHash_bip49ReferenceKey_isTheHashOfTheReferenceAddress() {
+        // arrange
+        PublicKeyBytes publicKeyBytes = PublicKeyBytes.fromPrivate(BIP49_REFERENCE_PRIVATE_KEY);
+        byte[] expected =
+                LegacyAddress.fromBase58(BIP49_REFERENCE_ADDRESS, network).getHash();
+
+        // act
+        byte[] scriptHash = publicKeyBytes.getP2shP2wpkhScriptHash();
+
+        // assert
+        assertThat(Hex.encodeHexString(scriptHash), is(equalTo(Hex.encodeHexString(expected))));
+    }
+
+    @Test
+    public void getP2shP2wpkhScriptHash_anyKey_isTheHash160OfTheP2wpkhWitnessProgram() {
+        // arrange
+        ECKey ecKey = ECKey.fromPrivate(new BigInteger("1337"), true);
+        PublicKeyBytes publicKeyBytes = PublicKeyBytes.fromPrivate(ecKey.getPrivKey());
+        // The redeem script of a P2SH-P2WPKH output is the P2WPKH output script: OP_0 <hash160(pubkey)>.
+        byte[] redeemScript = ScriptBuilder.createP2WPKHOutputScript(ecKey).program();
+
+        // act
+        byte[] scriptHash = publicKeyBytes.getP2shP2wpkhScriptHash();
+
+        // assert
+        assertThat(scriptHash, is(equalTo(CryptoUtils.sha256hash160(redeemScript))));
+    }
+
+    @Test
+    public void getP2shP2wpkhScriptHash_precalculatedCompressedKeyHash_isDerivedFromIt() {
+        // arrange — the GPU path hands over the hashes the kernel computed; a marker value shows that the
+        // script hash is built from the handed-over compressed hash rather than from the key again
+        PublicKeyBytes reference = PublicKeyBytes.fromPrivate(BIP49_REFERENCE_PRIVATE_KEY);
+        byte[] handedOverCompressedKeyHash = new byte[OpenClKernelConstants.RIPEMD160_HASH_NUM_BYTES];
+        Arrays.fill(handedOverCompressedKeyHash, (byte) 0x11);
+        PublicKeyBytes fromGpu = new PublicKeyBytes(
+                BIP49_REFERENCE_PRIVATE_KEY,
+                reference.getUncompressed(),
+                reference.getUncompressedKeyHash(),
+                handedOverCompressedKeyHash);
+        byte[] redeemScript = ScriptBuilder.createP2WPKHOutputScript(handedOverCompressedKeyHash)
+                .program();
+
+        // act
+        byte[] scriptHash = fromGpu.getP2shP2wpkhScriptHash();
+
+        // assert
+        assertThat(scriptHash, is(equalTo(CryptoUtils.sha256hash160(redeemScript))));
+    }
+
+    @Test
+    public void getP2shP2wpkhScriptHash_calledTwice_returnsTheSameValue() {
+        // arrange
+        PublicKeyBytes publicKeyBytes = PublicKeyBytes.fromPrivate(BIP49_REFERENCE_PRIVATE_KEY);
+
+        // act
+        byte[] first = publicKeyBytes.getP2shP2wpkhScriptHash();
+        byte[] second = publicKeyBytes.getP2shP2wpkhScriptHash();
+
+        // assert
+        assertThat(second, is(equalTo(first)));
+        assertThat(first.length, is(equalTo(OpenClKernelConstants.RIPEMD160_HASH_NUM_BYTES)));
     }
     // </editor-fold>
 

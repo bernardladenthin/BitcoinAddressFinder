@@ -146,6 +146,33 @@ public class OpenCLContextTest {
     }
 
     @Test
+    public void buildOptions_checkP2shP2wpkhTrue_appendsP2shP2wpkhDefine() {
+        // arrange
+        CProducerOpenCL cProducerOpenCL = new CProducerOpenCL();
+        cProducerOpenCL.checkP2shP2wpkh = true;
+        OpenCLContext openCLContext = new OpenCLContext(cProducerOpenCL, bitHelper);
+
+        // act
+        String options = openCLContext.buildOptions();
+
+        // assert
+        assertThat(options, containsString(OpenCLContext.CHECK_P2SH_P2WPKH_BUILD_OPTION));
+    }
+
+    @Test
+    public void buildOptions_defaultConfiguration_omitsP2shP2wpkhDefine() {
+        // arrange — off by default, so the production kernel is the one without the third hash
+        CProducerOpenCL cProducerOpenCL = new CProducerOpenCL();
+        OpenCLContext openCLContext = new OpenCLContext(cProducerOpenCL, bitHelper);
+
+        // act
+        String options = openCLContext.buildOptions();
+
+        // assert
+        assertThat(options, not(containsString(OpenCLContext.CHECK_P2SH_P2WPKH_BUILD_OPTION)));
+    }
+
+    @Test
     public void buildOptions_kernelProfileStageFull_omitsProfileDefines() {
         // arrange
         CProducerOpenCL cProducerOpenCL = new CProducerOpenCL();

@@ -7,6 +7,7 @@ import java.math.BigInteger;
 import java.util.Arrays;
 import lombok.EqualsAndHashCode;
 import lombok.ToString;
+import net.ladenthin.bitcoinaddressfinder.constants.AddressConstants;
 import net.ladenthin.bitcoinaddressfinder.constants.OpenClKernelConstants;
 import net.ladenthin.bitcoinaddressfinder.constants.Secp256k1Constants;
 import net.ladenthin.bitcoinaddressfinder.util.KeyUtility;
@@ -95,6 +96,11 @@ public class PublicKeyBytes {
      * Lazy initialization.
      */
     private byte @Nullable [] compressedKeyHash;
+
+    /**
+     * Lazy initialization.
+     */
+    private byte @Nullable [] p2shP2wpkhScriptHash;
 
     /**
      * Lazy initialization.
@@ -341,6 +347,37 @@ public class PublicKeyBytes {
             compressedKeyHash = hash160.hash(compressed);
         }
         return compressedKeyHash;
+    }
+
+    /**
+     * Returns the (lazily computed) hash160 of the nested SegWit (P2SH-P2WPKH) redeem script of the compressed
+     * key: {@code RIPEMD-160(SHA-256(OP_0 OP_PUSHBYTES_20 <compressed key hash>))}.
+     *
+     * <p>This is the hash a {@code 3…} address of a BIP49 wallet carries. It is built from
+     * {@link #getCompressedKeyHash()}, so a hash handed over by the GPU is used as it is. SegWit allows
+     * compressed keys only, which is why there is no uncompressed counterpart.
+     *
+     * @return the 20-byte script hash
+     */
+    public byte @NonNull [] getP2shP2wpkhScriptHash() {
+        if (p2shP2wpkhScriptHash == null) {
+            p2shP2wpkhScriptHash = hash160.hash(createP2wpkhRedeemScript(getCompressedKeyHash()));
+        }
+        return p2shP2wpkhScriptHash;
+    }
+
+    /**
+     * Builds the P2SH-P2WPKH redeem script {@code OP_0 OP_PUSHBYTES_20 <key hash>}.
+     *
+     * @param compressedKeyHash the 20-byte hash160 of the compressed public key
+     * @return the 22-byte redeem script
+     */
+    private static byte @NonNull [] createP2wpkhRedeemScript(byte @NonNull [] compressedKeyHash) {
+        final byte[] redeemScript = new byte[AddressConstants.P2WPKH_REDEEM_SCRIPT_NUM_BYTES];
+        redeemScript[0] = (byte) AddressConstants.OP_0;
+        redeemScript[1] = (byte) AddressConstants.OP_PUSHBYTES_20;
+        System.arraycopy(compressedKeyHash, 0, redeemScript, 2, OpenClKernelConstants.RIPEMD160_HASH_NUM_BYTES);
+        return redeemScript;
     }
 
     /**

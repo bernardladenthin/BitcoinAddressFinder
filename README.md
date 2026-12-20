@@ -699,6 +699,20 @@ The two flags are **independent**, not opposites — a common point of confusion
 
 Compact mode runs only when a filter was uploaded **and** `transferAll` is false (`OpenCLContext` computes `transferAll = producerOpenCL.transferAll || !gpuFilterUploaded`).
 
+#### Nested SegWit addresses (`3…`, `enableP2shP2wpkh`)
+
+Every key is looked up by two hash160 values: of its uncompressed and of its compressed public key. That covers `1…` (P2PKH, both encodings) and `bc1q…` (P2WPKH, whose witness program is the compressed key's hash160). A `3…` address of a BIP49 wallet (P2SH-P2WPKH, "nested SegWit") carries a third hash instead: the hash160 of the redeem script `OP_0 OP_PUSHBYTES_20 <hash160 of the compressed key>`. With
+
+```json
+"consumerJava": { "enableP2shP2wpkh": true }
+```
+
+the consumer computes that hash for every key and looks it up too — a third lookup per key, so the `checkedKeys` count advances by three per candidate instead of two. A hit is logged as `hit: Found the address: P2SH-P2WPKH address: [3…] scriptHashHex: […] …` followed by the usual key details, and reported to result listeners with the `3…` address and the script hash.
+
+On an OpenCL producer, `Finder` passes the setting on to the kernel (it is not a field of `producerOpenCL`): in compact mode the kernel computes the script hash on the GPU and lets a key through the GPU filter when any of the three hashes passes. The output entry is **unchanged** — the script hash is a function of the compressed hash160 the entry already carries, so the consumer derives it from there for the few keys that pass. Transferring it would have grown every entry from 108 to 128 bytes and lowered the largest possible grid from `batchSizeInBits` 24 to 23. In full-transfer mode the consumer computes the script hash for every key on the CPU.
+
+Default `false`, because a database without `3…` addresses gains nothing from the third hash. To search a BIP49 wallet with the BIP39 key producer, use `"bip32Path": "M/49H/0H/0H/0"` (receive chain) or `"M/49H/0H/0H/1"` (change).
+
 **How compact mode works** — the kernel checks both the compressed and uncompressed hash160 of each candidate against the uploaded filter; a work-item that hits claims an output slot via an `atomic_add` on a shared count word and writes its entry there, so the buffer holds exactly the hits (each entry carries its own work-item index for secret-key reconstruction). A non-hit writes nothing.
 
 **No false negatives** — the Binary Fuse 8 guarantee carries to the GPU unchanged: any address actually in the database is always flagged. The GPU pre-filter only shrinks the GPU→CPU transfer; the ~0.4 % false positives among the survivors are verified against LMDB on the CPU exactly as for the in-RAM `BINARY_FUSE_8` backend (LMDB stays open as the verifier), so no false positive is ever reported as a hit.
@@ -762,7 +776,7 @@ The importer supports reading multiple `.txt` or `.text` files, each containing 
 
 * **P2SH** – Pay to Script Hash
   Base58-encoded address type used for multisig and other script-based spending conditions.
-  ⚠️ **Imported, but never matched:** a P2SH address is the hash of a script, and the finder checks only the hash160 of each key's public key. That includes the `3…` nested SegWit addresses (P2SH-P2WPKH) of BIP49 wallets, which a single key does determine; checking them is open work (see `TODO.md`).
+  A `3…` nested SegWit address of a BIP49 wallet (P2SH-P2WPKH) is found when [`consumerJava.enableP2shP2wpkh`](#nested-segwit-addresses-3-enablep2shp2wpkh) is on. A P2SH address of a multisig or any other script is imported but never matched: no single key determines it.
 
 * **P2WPKH** – Pay to Witness Public Key Hash
   Native SegWit v0 address, encoded in **Bech32**. One private key deterministically produces one address.
@@ -1991,7 +2005,8 @@ When a generated address matches the database, the consumer logs it at `INFO` wi
 prefix and the full key material needed to recover the wallet:
 
 - `hit: Found the address: …` — the match, including the private key in **WIF**, the public
-  address, and related key details.
+  address, and related key details. A nested SegWit match (`enableP2shP2wpkh`) starts with
+  `P2SH-P2WPKH address: [3…] scriptHashHex: […]`.
 - `hit: safe log: …` — an additional, separately formatted record written immediately on a
   hit so the finding survives even if later formatting fails.
 - `vanity pattern match: …` — emitted when optional vanity-pattern matching

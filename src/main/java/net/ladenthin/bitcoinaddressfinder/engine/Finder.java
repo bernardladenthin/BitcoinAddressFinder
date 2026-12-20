@@ -637,6 +637,9 @@ public class Finder implements Interruptable {
         // with the GPU compact filter mode; force full transfer first, then upload the filter
         // only to the producers that remain in compact mode.
         applyVanityFullTransferOverride();
+        // Before the producers build their kernels (initProducer), so the GPU filter checks the same
+        // hashes as the consumer.
+        applyP2shP2wpkhToOpenClProducers();
         uploadGpuFilterToProducers();
         // Only now is the grid known; clients that connected earlier are caught up here.
         announceGridConfigurationToBroadcasters();
@@ -662,6 +665,23 @@ public class Finder implements Interruptable {
                         + "address on the CPU.");
                 cProducerOpenCL.transferAll = true;
             }
+        }
+    }
+
+    /**
+     * Copies {@code consumerJava.enableP2shP2wpkh} into every OpenCL producer's
+     * {@link CProducerOpenCL#checkP2shP2wpkh}, so the kernel lets a key through the GPU filter for exactly
+     * the hashes the consumer looks up.
+     *
+     * <p>Operates purely on configuration objects, like {@link #applyVanityFullTransferOverride()}, and
+     * must run before the producers build their kernels.
+     */
+    @VisibleForTesting
+    void applyP2shP2wpkhToOpenClProducers() {
+        CConsumerJava cConsumer = finder.consumerJava;
+        boolean enableP2shP2wpkh = cConsumer != null && cConsumer.enableP2shP2wpkh;
+        for (CProducerOpenCL cProducerOpenCL : finder.producerOpenCL) {
+            cProducerOpenCL.checkP2shP2wpkh = enableP2shP2wpkh;
         }
     }
 
