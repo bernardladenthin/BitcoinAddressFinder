@@ -237,8 +237,9 @@ class ConsumerJavaP2shP2wpkhTest {
             // act
             consumeKeyAt(consumerJava, BIP49_PATH);
 
-            // assert
+            // assert — and the statistics line reckons its pre-filter share with the same number
             assertThat(consumerJava.getCheckedKeys(), is(equalTo(3L)));
+            assertThat(consumerJava.getLookupsPerCandidate(), is(equalTo(3)));
         } finally {
             consumerJava.interrupt();
         }
@@ -257,6 +258,7 @@ class ConsumerJavaP2shP2wpkhTest {
 
             // assert
             assertThat(consumerJava.getCheckedKeys(), is(equalTo(2L)));
+            assertThat(consumerJava.getLookupsPerCandidate(), is(equalTo(2)));
         } finally {
             consumerJava.interrupt();
         }

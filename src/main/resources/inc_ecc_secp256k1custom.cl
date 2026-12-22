@@ -651,6 +651,7 @@ inline void p2sh_p2wpkh_script_hash160(const u32 *key_hash, u32 *sha256_block, u
  * - X and Y coordinates of the resulting public key (in big-endian)
  * - RIPEMD-160 hash of the SHA-256 hash of the uncompressed public key
  * - RIPEMD-160 hash of the SHA-256 hash of the compressed public key
+ * - with CHECK_P2SH_P2WPKH, the hash160 of the nested SegWit redeem script of the compressed key
  *
  * Computation steps per work item:
  * 1. Take base private key from global memory and modify it by OR-ing with the thread's global ID.
@@ -659,13 +660,14 @@ inline void p2sh_p2wpkh_script_hash160(const u32 *key_hash, u32 *sha256_block, u
  * 4. Store X and Y coordinates in output buffer.
  * 5. Serialize uncompressed SEC format (0x04 + X + Y), hash it (SHA-256 then RIPEMD-160), and store the hash.
  * 6. Serialize compressed SEC format (0x02/0x03 + X), hash it (SHA-256 then RIPEMD-160), and store the hash.
+ * 7. With CHECK_P2SH_P2WPKH, hash the redeem script (0x00 0x14 + the hash of step 6) the same way and store it.
  *
  * Optimization:
  * - If `REUSE_FOR_COMPRESSED` is defined, the buffer used for the uncompressed SEC format is reused for
  *   the compressed version to reduce memory footprint.
  *
  * @param r Output buffer (global u32*). Must be large enough to hold all chunks per thread.
- *          Each thread writes CHUNK_SIZE_NUM_WORDS u32 values.
+ *          One count word, then OUTPUT_ENTRY_NUM_WORDS u32 values per emitted key.
  * @param k Input buffer (global const u32*) representing a single base private key (8 words, little-endian).
  */
 // ======================================================================================
@@ -1353,8 +1355,17 @@ __kernel void generateKeysKernel_grid(
             // here for both modes: compact mode probes the filter with it, and both modes write it into the entry,
             // so the host never hashes a GPU key itself. The compressed chain's scratch is free at this point.
             u32 ripemd_p2sh_p2wpkh_h[RIPEMD160_HASH_NUM_WORDS];
+            #if defined(PROFILE_SKIP_HASH160) || defined(PROFILE_SKIP_SECOND_HASH160)
+            // Both profiling stages leave this chain out as well (NO_HASH160 is EC arithmetic only); the slot is
+            // filled like the skipped ones above, so the filter/output path runs.
+            #pragma unroll
+            for (int w = 0; w < RIPEMD160_HASH_NUM_WORDS; w++) {
+                ripemd_p2sh_p2wpkh_h[w] = ripemd_compressed_h[w];
+            }
+            #else
             p2sh_p2wpkh_script_hash160(
                     ripemd_compressed_h, sha256_input_compressed, ripemd160_input_compressed, ripemd_p2sh_p2wpkh_h);
+            #endif
             #endif
 
             // === Decide whether and where to emit this entry ===

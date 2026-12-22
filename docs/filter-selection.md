@@ -306,6 +306,9 @@ memory.
 
 ## 10. Grid tuning is machine-specific — measure it, don't copy it
 
+> `bits=24` below was measured with the 108-byte output entry. The entry is 128 bytes now and the largest grid
+> `batchSizeInBits=23`, so a winner at 24 is no longer configurable; sweep again.
+
 The filter choice above is portable: false-positive rates are deterministic and the cost model holds
 across hardware. The **grid** parameters (`batchSizeInBits`, `keysPerWorkItem`) are not — they are a
 property of the specific GPU, and copying another machine's values leaves throughput on the table.

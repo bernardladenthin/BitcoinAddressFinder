@@ -7,7 +7,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- **Nested SegWit addresses (`3…`, P2SH-P2WPKH, BIP49) are found with `consumerJava.enableP2shP2wpkh`**
+  (default `false`). Up to now every key was looked up by the hash160 of its uncompressed and of its
+  compressed public key, which covers `1…` and `bc1q…`; a `3…` address was imported into the database but
+  never matched, since it carries the hash of a redeem script. With the setting on, that hash is the third
+  lookup per key. An OpenCL kernel computes it on the GPU, probes the `FUSE_8` or `FUSE_16` filter with it and
+  transfers it with the key, in compact and in full-transfer mode. A hit is logged as
+  `P2SH-P2WPKH address: [3…]` and reported to result listeners with that address and the script hash. A `3…`
+  address of a multisig script cannot be found from a single key. Raised in discussion #433.
+
 ### Changed
+- **The largest `batchSizeInBits` is 23 (was 24), for every producer and whether or not
+  `enableP2shP2wpkh` is on.** The output entry of the OpenCL kernel grew from 108 to 128 bytes for the nested
+  SegWit script hash, and 2^24 entries of that size no longer fit one buffer. **A configuration with
+  `batchSizeInBits: 24` is refused at start and has to be lowered to 23**; the message names both numbers and the
+  reason. `keysPerWorkItem` is best tuned again with `TuneConfiguration`, whose default candidates end at 23 now:
+  24 was the measured winner on every NVIDIA card in the README, and 23 has not been measured.
 - **logback-classic 1.6.8, Error Prone 2.53.0, spotless-maven-plugin 3.12.0, maven-artifact 3.10.2,
   `ossf/scorecard-action` v2.6.0, `github/codeql-action` v4.39.4 and `anthropics/claude-code-action`
   v1.0.286**, in step with the sibling repositories (Dependabot had moved the other three to Error

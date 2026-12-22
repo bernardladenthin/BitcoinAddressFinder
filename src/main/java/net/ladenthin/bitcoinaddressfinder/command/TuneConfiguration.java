@@ -133,7 +133,7 @@ public class TuneConfiguration implements Runnable, Interruptable {
 
     /**
      * Rough host-heap cost of one candidate held on the host: an uncompressed and a compressed key
-     * encoding plus object headers. Deliberately approximate — it decides whether to warn, it does
+     * encoding, their hashes and object headers. Deliberately approximate — it decides whether to warn, it does
      * not predict.
      */
     private static final long ESTIMATED_HEAP_BYTES_PER_CANDIDATE = 200L;
@@ -245,7 +245,8 @@ public class TuneConfiguration implements Runnable, Interruptable {
      * @param keysPerWorkItem          the swept inner-loop count; inert for CPU producers
      * @param candidatesPerSecond      candidate keys per second through the full pipeline (measured)
      * @param addressesCheckedPerSecond address lookups per second reaching the consumer (measured);
-     *                                 two per candidate at full transfer, far fewer in compact mode
+     *                                 two per candidate at full transfer (three with {@code
+     *                                 enableP2shP2wpkh}), far fewer in compact mode
      * @param elapsedSeconds           the actual measurement window, which may be short if interrupted
      * @param failure                  a short description when the arm did not run, otherwise {@code null}
      */
@@ -1965,7 +1966,7 @@ public class TuneConfiguration implements Runnable, Interruptable {
      * transfers every candidate back to the host. The last of those is not merely wasteful: the
      * result reader then materialises {@code 2^batchSizeInBits} {@code PublicKeyBytes} per grid, and
      * a real sweep died with {@code OutOfMemoryError: Java heap space} at {@code batchSizeInBits=22}
-     * on a 15.4 GiB heap — below the shipped candidate list's maximum of 24.
+     * on a 15.4 GiB heap — below the shipped candidate list's maximum of 23.
      *
      * @param keyProducerId the key producer every discovered device draws from
      * @return the prototype every discovered device's template is copied from

@@ -41,6 +41,8 @@ public class Statistics {
      *                                     any GPU pre-filter
      * @param windowGeneratedPerSecond     current candidate-generation throughput in keys/second,
      *                                     averaged over the same trailing window
+     * @param lookupsPerCandidate          hash160 lookups one candidate stands for: two (uncompressed and
+     *                                     compressed), three with {@code consumerJava.enableP2shP2wpkh}
      * @param rateWindowSeconds            the trailing window (seconds) the rate is averaged over
      * @param keysSumOfTimeToCheckContains cumulative time (ns) spent in presence lookups
      * @param generatedKeysByProducer      generated-candidate counts keyed by producer label
@@ -65,6 +67,7 @@ public class Statistics {
             double windowKeysPerSecond,
             long generatedKeys,
             double windowGeneratedPerSecond,
+            int lookupsPerCandidate,
             long rateWindowSeconds,
             long keysSumOfTimeToCheckContains,
             Map<String, Long> generatedKeysByProducer,
@@ -87,7 +90,7 @@ public class Statistics {
         // The prominent rate used to be only the second one, which for a GPU-filtered run is a tiny
         // fraction of the actual work and made the tool look idle. Both are shown now, plus how much
         // the pre-filter removed before LMDB.
-        String pruned = describeFilterEffect(windowGeneratedPerSecond, windowKeysPerSecond);
+        String pruned = describeFilterEffect(windowGeneratedPerSecond, windowKeysPerSecond, lookupsPerCandidate);
 
         return "Statistics: [uptime " + uptimeInMinutes + " min] [Generated "
                 + formatRate(windowGeneratedPerSecond) + " (" + (generatedKeys / 1_000_000L) + " M total)] [-> LMDB "
@@ -278,14 +281,16 @@ public class Statistics {
 
     /**
      * Describes how much the GPU pre-filter removed before LMDB, as the share of the potential
-     * hash160 lookups (two per generated candidate) that never reached the consumer.
+     * hash160 lookups (two or three per generated candidate) that never reached the consumer.
      *
      * @param generatedPerSecond candidate-generation rate
      * @param lookupsPerSecond    LMDB-lookup rate (post-filter)
+     * @param lookupsPerCandidate hash160 lookups one candidate stands for
      * @return {@code ", NN.N% pre-filtered"}, or an empty string when there is not yet enough data
      */
-    private static String describeFilterEffect(double generatedPerSecond, double lookupsPerSecond) {
-        double potentialLookups = generatedPerSecond * 2.0; // compressed + uncompressed per candidate
+    private static String describeFilterEffect(
+            double generatedPerSecond, double lookupsPerSecond, int lookupsPerCandidate) {
+        double potentialLookups = generatedPerSecond * lookupsPerCandidate;
         // Report only once candidates are generated and some (but not all) survive to LMDB. The
         // second test also covers the no-generation case (potentialLookups == 0, so any lookup rate
         // is >= it) and the full-transfer case (lookups reach the full potential, nothing filtered),

@@ -165,7 +165,7 @@ second 20-minute run. The report and the log say when it happened.
 It stops for two different reasons, and the report distinguishes them:
 
 - **The optimum was inside your range.** No extra arm beat the winner on any edge it sat on. Nothing to do.
-- **`batchSizeInBits=24` was reached.** That is the framework maximum
+- **`batchSizeInBits=23` was reached.** That is the framework maximum
   (`BIT_COUNT_FOR_MAX_CHUNKS_ARRAY`), not a truncated sweep — there is nothing above it to try.
 
 Set `extendSweepWhenWinnerIsAtTheEdge: false` to measure exactly the candidates you listed and

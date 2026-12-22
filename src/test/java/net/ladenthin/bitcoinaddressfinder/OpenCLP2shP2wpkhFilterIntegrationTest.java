@@ -22,6 +22,7 @@ import java.util.function.Predicate;
 import java.util.stream.Stream;
 import net.ladenthin.bitcoinaddressfinder.configuration.CProducerOpenCL;
 import net.ladenthin.bitcoinaddressfinder.configuration.GpuFilterType;
+import net.ladenthin.bitcoinaddressfinder.configuration.KernelProfileStage;
 import net.ladenthin.bitcoinaddressfinder.constants.OpenClKernelConstants;
 import net.ladenthin.bitcoinaddressfinder.model.PublicKeyBytes;
 import net.ladenthin.bitcoinaddressfinder.opencl.OpenCLContext;
@@ -161,6 +162,39 @@ public class OpenCLP2shP2wpkhFilterIntegrationTest {
     }
 
     /**
+     * The profiling stages attribute kernel time by leaving hash160 chains out, so the third chain has to go with
+     * them: {@code NO_HASH160} is documented as EC arithmetic only. A stage without the chain fills the slot from
+     * the compressed slot, as the other skipped slots are filled, so the filter and output path still runs.
+     */
+    @ParameterizedTest
+    @EnumSource(
+            value = KernelProfileStage.class,
+            names = {"ONE_HASH160", "NO_HASH160"})
+    public void profileStageWithSkippedChains_checkOn_skipsTheThirdChainToo(KernelProfileStage stage) throws Exception {
+        int bits = assumeDeviceAndGetGridBits();
+        CProducerOpenCL cfg = producerConfig(bits, GpuFilterType.FUSE_16, 8, true, true);
+        cfg.kernelProfileStage = stage;
+
+        try (OpenCLContext context = new OpenCLContext(cfg, bitHelper)) {
+            context.init();
+
+            // act
+            try (OpenCLGridResult result = context.createKeys(SECRET_BASE)) {
+                // assert
+                assertThat(
+                        readRawHashes(
+                                result,
+                                SECRET_BASE,
+                                OpenClKernelConstants.OUTPUT_ENTRY_HASH160_P2SH_P2WPKH_BYTE_OFFSET),
+                        is(equalTo(readRawHashes(
+                                result,
+                                SECRET_BASE,
+                                OpenClKernelConstants.OUTPUT_ENTRY_HASH160_COMPRESSED_BYTE_OFFSET))));
+            }
+        }
+    }
+
+    /**
      * The outcome of one kernel launch: the CPU's prediction, what the kernel transferred, and the raw bytes of
      * every transferred entry's script hash slot, by its key.
      */
@@ -188,25 +222,21 @@ public class OpenCLP2shP2wpkhFilterIntegrationTest {
         }
     }
 
-    /** Reads every entry's script hash slot straight from the kernel's output buffer. */
-    private static Map<BigInteger, String> readRawScriptHashes(OpenCLGridResult result, BigInteger base) {
+    /** Reads one hash160 slot of every entry straight from the kernel's output buffer. */
+    private static Map<BigInteger, String> readRawHashes(OpenCLGridResult result, BigInteger base, int slotByteOffset) {
         ByteBuffer buffer = result.getResult().asReadOnlyBuffer().order(OpenClKernelConstants.GPU_NATIVE_WORD_ORDER);
         int count = buffer.getInt(0);
         int entries = count == OpenClKernelConstants.OUTPUT_COUNT_FULL_TRANSFER_SENTINEL ? result.getWorkSize() : count;
-        Map<BigInteger, String> scriptHashes = new LinkedHashMap<>();
+        Map<BigInteger, String> hashes = new LinkedHashMap<>();
         for (int slot = 0; slot < entries; slot++) {
             int entryBase = OpenClKernelConstants.OUTPUT_HEADER_SIZE_BYTES
                     + OpenClKernelConstants.OUTPUT_ENTRY_SIZE_BYTES * slot;
             int workItemIndex = buffer.getInt(entryBase + OpenClKernelConstants.OUTPUT_ENTRY_INDEX_BYTE_OFFSET);
-            byte[] scriptHash = new byte[OpenClKernelConstants.OUTPUT_ENTRY_HASH160_P2SH_P2WPKH_SIZE_BYTES];
-            buffer.get(
-                    entryBase + OpenClKernelConstants.OUTPUT_ENTRY_HASH160_P2SH_P2WPKH_BYTE_OFFSET,
-                    scriptHash,
-                    0,
-                    scriptHash.length);
-            scriptHashes.put(base.add(BigInteger.valueOf(workItemIndex)), Hex.encodeHexString(scriptHash));
+            byte[] hash = new byte[OpenClKernelConstants.RIPEMD160_HASH_NUM_BYTES];
+            buffer.get(entryBase + slotByteOffset, hash, 0, hash.length);
+            hashes.put(base.add(BigInteger.valueOf(workItemIndex)), Hex.encodeHexString(hash));
         }
-        return scriptHashes;
+        return hashes;
     }
 
     private int assumeDeviceAndGetGridBits() {
@@ -300,7 +330,8 @@ public class OpenCLP2shP2wpkhFilterIntegrationTest {
             }
 
             OpenCLGridResult result = context.createKeys(base);
-            Map<BigInteger, String> rawScriptHashHex = readRawScriptHashes(result, base);
+            Map<BigInteger, String> rawScriptHashHex =
+                    readRawHashes(result, base, OpenClKernelConstants.OUTPUT_ENTRY_HASH160_P2SH_P2WPKH_BYTE_OFFSET);
             List<PublicKeyBytes> transferred = List.of(result.getPublicKeyBytes());
             Set<BigInteger> actual = new LinkedHashSet<>();
             for (PublicKeyBytes key : transferred) {

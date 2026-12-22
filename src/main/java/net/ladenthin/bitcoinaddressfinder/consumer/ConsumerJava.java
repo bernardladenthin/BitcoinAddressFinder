@@ -527,6 +527,17 @@ public class ConsumerJava implements Consumer {
     }
 
     /**
+     * Returns how many address lookups one candidate key stands for: its uncompressed and its compressed hash160,
+     * and with {@link CConsumerJava#enableP2shP2wpkh} its nested SegWit script hash.
+     *
+     * @return {@code 2}, or {@code 3} with the nested SegWit lookup
+     */
+    @VisibleForTesting
+    int getLookupsPerCandidate() {
+        return consumerJava.enableP2shP2wpkh ? 3 : 2;
+    }
+
+    /**
      * Requests (or clears the request for) the Binary Fuse 8 GPU pre-filter to be built during
      * {@link #initLMDB()}. Must be called <em>before</em> {@link #initLMDB()}.
      *
@@ -726,6 +737,7 @@ public class ConsumerJava implements Consumer {
                                     rate,
                                     generatedNow,
                                     generatedRate,
+                                    getLookupsPerCandidate(),
                                     rateWindowSeconds,
                                     checkedKeysSumOfTimeToCheckContains.get(),
                                     runtimeStatistics.generatedKeysByProducerSnapshot(),

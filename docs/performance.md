@@ -22,8 +22,9 @@ and understanding *why* — it goes well beyond the defaults.
    (≈ **670 M keys/s**; the out-of-line/`noinline` kernel reaches only ≈ 188 M keys/s at that same arm —
    §9). Never leave it at `1`. Sweep both axes on your hardware (§4 "Joint (batch, kpwi) optimum").
 3. **Maximize `batchSizeInBits` too** — a larger batch amortizes the per-launch overhead and lets a
-   larger `keysPerWorkItem` amortize the one-time comb anchor. Push it up to **`24`** (the
-   `MAXIMUM_CHUNK_ELEMENTS` cap) on an 8 GB+ GPU, scaling down for lower VRAM, while keeping ≳ 8 192
+   larger `keysPerWorkItem` amortize the one-time comb anchor. Push it up to **`23`** (the
+   `MAXIMUM_CHUNK_ELEMENTS` cap; it was `24` with the 108-byte output entry, and the `batch=24` optima in this
+   document were measured then) on an 8 GB+ GPU, scaling down for lower VRAM, while keeping ≳ 8 192
    work-items resident (`2^batchSizeInBits / keysPerWorkItem`). `batchSizeInBits` must be ≥
    `log2(keysPerWorkItem)`. The old fixed `batch=20, kpwi=128` is ~33% (NVIDIA) / ~2× (AMD) below the
    joint optimum.
@@ -1224,6 +1225,9 @@ The three modes (each rebuilds the kernel in `@Setup`, outside timing):
 | `NO_HASH160` | EC point generation only (hash160 slots filled from X) | `-D PROFILE_SKIP_HASH160` |
 | `ONE_HASH160` | EC + one hash160 chain (compressed reuses uncompressed) | `-D PROFILE_SKIP_SECOND_HASH160` |
 | `FULL` (default) | EC + both hash160 chains (the real kernel) | *(none)* |
+
+With `consumerJava.enableP2shP2wpkh` the `FULL` kernel runs a third chain (the nested SegWit script hash); the two
+other stages leave it out.
 
 **Interpreting it** — throughput is inverse time, so convert each mode to a per-op time `t = 1/ops`
 (compact mode, so transfer is negligible and `t` is ~pure compute):

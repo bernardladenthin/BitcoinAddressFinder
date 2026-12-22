@@ -212,6 +212,54 @@ public class PublicKeyBytesTest {
             assertThat(logCaptor.getErrorLogs(), hasItem(containsString("fromPrivateCompressed.getPubKeyHash()")));
         }
     }
+
+    /**
+     * The nested SegWit script hash the GPU handed over is part of the self-test: a kernel that computed only the
+     * third hash wrong would otherwise miss every {@code 3…} address without a word.
+     */
+    @Test
+    public void runtimePublicKeyCalculationCheck_invalidScriptHash_returnsFalse() {
+        // arrange — both key hashes are right, only the handed-over script hash is not
+        PublicKeyBytes reference = PublicKeyBytes.fromPrivate(BIP49_REFERENCE_PRIVATE_KEY);
+        byte[] wrongScriptHash = new byte[OpenClKernelConstants.RIPEMD160_HASH_NUM_BYTES];
+        PublicKeyBytes fromGpu = fromGpuWithScriptHash(reference, wrongScriptHash);
+
+        try (LogCaptor logCaptor = LogCaptor.forClass(PublicKeyBytes.class)) {
+            // act
+            boolean result = fromGpu.runtimePublicKeyCalculationCheck();
+
+            // assert
+            assertThat(result, is(false));
+            assertThat(logCaptor.getErrorLogs(), hasItem(containsString("p2shP2wpkhScriptHash")));
+            assertThat(logCaptor.getErrorLogs(), not(hasItem(containsString("getPubKeyHash()"))));
+        }
+    }
+
+    @Test
+    public void runtimePublicKeyCalculationCheck_validScriptHash_returnsTrue() {
+        // arrange
+        PublicKeyBytes reference = PublicKeyBytes.fromPrivate(BIP49_REFERENCE_PRIVATE_KEY);
+        PublicKeyBytes fromGpu = fromGpuWithScriptHash(reference, reference.getP2shP2wpkhScriptHash());
+
+        try (LogCaptor logCaptor = LogCaptor.forClass(PublicKeyBytes.class)) {
+            // act
+            boolean result = fromGpu.runtimePublicKeyCalculationCheck();
+
+            // assert
+            assertThat(result, is(true));
+            assertThat(logCaptor.getErrorLogs(), is(empty()));
+        }
+    }
+
+    private static PublicKeyBytes fromGpuWithScriptHash(PublicKeyBytes reference, byte[] scriptHash) {
+        return new PublicKeyBytes(
+                reference.getSecretKey(),
+                reference.getUncompressed(),
+                reference.getCompressed(),
+                reference.getUncompressedKeyHash(),
+                reference.getCompressedKeyHash(),
+                scriptHash);
+    }
     // </editor-fold>
 
     // <editor-fold defaultstate="collapsed" desc="Tests for assembleUncompressedPublicKey">

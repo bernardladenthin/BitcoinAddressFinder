@@ -39,6 +39,7 @@ public class StatisticsTest {
                 2_000_000.0, // lookup rate/s (post-filter)
                 3_900_000_000L, // candidates generated (lifetime)
                 130_000_000.0, // generation rate/s (pre-filter)
+                2, // hash160 lookups per candidate
                 60L,
                 159_000_000L, // sum of contains time -> avg 3 ms
                 generatedKeysByProducer,
@@ -79,6 +80,7 @@ public class StatisticsTest {
                 200_000_000.0,
                 200_000_000L,
                 100_000_000.0,
+                2, // hash160 lookups per candidate
                 60L,
                 0L,
                 new TreeMap<>(),
@@ -244,6 +246,62 @@ public class StatisticsTest {
     }
     // </editor-fold>
 
+    // <editor-fold defaultstate="collapsed" desc="lookupsPerCandidate">
+    /**
+     * With {@code enableP2shP2wpkh} every candidate stands for three lookups, not two: 100 M candidates/s are
+     * 300 M potential lookups/s, so 3 M/s reaching LMDB are 99 % pre-filtered. Reckoned with two per candidate the
+     * line would say 98.50 %.
+     */
+    @Test
+    public void createStatisticsMessage_threeLookupsPerCandidate_reckonsThePreFilterShareWithThree() {
+        // act
+        String result = createMessage(3, 3_000_000.0, 100_000_000.0);
+
+        // assert
+        assertThat(result, containsString(", 99.00% pre-filtered]"));
+    }
+
+    /** Full transfer with three lookups per candidate: nothing is filtered, so nothing is claimed. */
+    @Test
+    public void createStatisticsMessage_threeLookupsPerCandidateFullTransfer_omitsPreFilterClause() {
+        // act
+        String result = createMessage(3, 300_000_000.0, 100_000_000.0);
+
+        // assert
+        assertThat(result, not(containsString("pre-filtered")));
+    }
+
+    /** Two of three possible lookups arriving is a third filtered away, which two per candidate would hide. */
+    @Test
+    public void createStatisticsMessage_threeLookupsPerCandidateTwoArrive_showsThePreFilterClause() {
+        // act
+        String result = createMessage(3, 200_000_000.0, 100_000_000.0);
+
+        // assert
+        assertThat(result, containsString(", 33.33% pre-filtered]"));
+    }
+
+    private static String createMessage(int lookupsPerCandidate, double lookupRate, double generatedRate) {
+        return new Statistics()
+                .createStatisticsMessage(
+                        180_000L,
+                        400_000_000L,
+                        lookupRate,
+                        200_000_000L,
+                        generatedRate,
+                        lookupsPerCandidate,
+                        60L,
+                        0L,
+                        new TreeMap<>(),
+                        0L,
+                        0L,
+                        0L,
+                        0L,
+                        0L,
+                        0L);
+    }
+    // </editor-fold>
+
     // <editor-fold defaultstate="collapsed" desc="describeFilterEffect boundary">
     /**
      * Boundary guard for the pre-filter clause: when the LMDB-lookup rate is exactly zero (nothing
@@ -260,6 +318,7 @@ public class StatisticsTest {
                 0.0, // lookup rate/s -> exactly the boundary
                 200_000_000L, // generated lifetime
                 100_000_000.0, // generation rate/s (> 0, so potentialLookups > 0)
+                2, // hash160 lookups per candidate
                 60L,
                 0L,
                 new TreeMap<>(),

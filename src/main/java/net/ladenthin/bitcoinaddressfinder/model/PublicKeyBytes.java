@@ -434,6 +434,9 @@ public class PublicKeyBytes {
      * Runs a self-consistency check by recomputing the public-key hashes via bitcoinj.
      * Mismatches are reported via the class-level SLF4J logger at ERROR level.
      *
+     * <p>The nested SegWit script hash is checked too when this key carries one: handed over by the GPU, or
+     * computed by an earlier {@link #getP2shP2wpkhScriptHash()}. A key without one has nothing to check.
+     *
      * @return {@code true} if the precomputed hashes match the freshly computed ones
      */
     public boolean runtimePublicKeyCalculationCheck() {
@@ -474,6 +477,20 @@ public class PublicKeyBytes {
             LOGGER.error("hash160CompressedFromEcKey: "
                     + org.apache.commons.codec.binary.Hex.encodeHexString(hash160CompressedFromEcKey));
             isValid = false;
+        }
+
+        final byte[] scriptHash = p2shP2wpkhScriptHash;
+        if (scriptHash != null) {
+            final byte[] scriptHashFromEcKey = hash160.hash(createP2wpkhRedeemScript(hash160CompressedFromEcKey));
+            if (!Arrays.equals(scriptHashFromEcKey, scriptHash)) {
+                LOGGER.error("script hash derived from fromPrivateCompressed != p2shP2wpkhScriptHash");
+                LOGGER.error("getSecretKey: " + getSecretKey());
+                LOGGER.error(
+                        "p2shP2wpkhScriptHash: " + org.apache.commons.codec.binary.Hex.encodeHexString(scriptHash));
+                LOGGER.error("p2shP2wpkhScriptHashFromEcKey: "
+                        + org.apache.commons.codec.binary.Hex.encodeHexString(scriptHashFromEcKey));
+                isValid = false;
+            }
         }
         return isValid;
     }

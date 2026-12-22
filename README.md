@@ -709,6 +709,8 @@ Every key is looked up by two hash160 values: of its uncompressed and of its com
 
 the consumer computes that hash for every key and looks it up too — a third lookup per key, so the `checkedKeys` count advances by three per candidate instead of two. A hit is logged as `hit: Found the address: P2SH-P2WPKH address: [3…] scriptHashHex: […] …` followed by the usual key details, and reported to result listeners with the `3…` address and the script hash.
 
+**What it costs the GPU filter:** three hashes are probed per key instead of two, so half as many false positives again reach the consumer: with `FUSE_8` about 1.2 % of all candidates instead of 0.8 % (3 × 0.39 %), with `FUSE_16` next to nothing either way. **Vanity patterns** (`enableVanity`) are matched against the `1…` addresses only, with or without this setting.
+
 On an OpenCL producer, `Finder` (and the tuner) passes the setting on to the kernel (it is not a field of `producerOpenCL`). The kernel then computes the script hash on the GPU and writes it into the output entry, in compact and in full-transfer mode, so the host never hashes a GPU key itself; in compact mode it also lets a key through the GPU filter (`FUSE_8` or `FUSE_16`) when any of the three hashes passes. The entry has a slot for it whether the setting is on or not, so there is one layout: every entry is **128 bytes** (it was 108), which lowers the largest possible grid from `batchSizeInBits` 24 to **23**. A CPU producer's keys get their script hash from the consumer.
 
 Default `false`, because a database without `3…` addresses gains nothing from the third hash. To search a BIP49 wallet with the BIP39 key producer, use `"bip32Path": "M/49H/0H/0H/0"` (receive chain) or `"M/49H/0H/0H/1"` (change).
@@ -1694,6 +1696,7 @@ The OpenCL backend includes a built-in self-test mechanism that cross-verifies r
 > ```json
 > "runtimePublicKeyCalculationCheck": true
 > ```  
+> It recomputes both key hashes with bitcoinj, and with `enableP2shP2wpkh` the nested SegWit script hash too.
 > This option is disabled by default. Enabling it is especially useful during development, debugging, or when validating new hardware setups.
 
 #### ⚠️ BIP-39 Deterministic Keys and Batch Mode Limitation
@@ -1737,7 +1740,8 @@ For technical details, see:
 > **Note:** the kernel computes each public-key point once (the uncompressed form); the compressed
 > form is derived from the same point with negligible overhead, and **both** the compressed and
 > uncompressed address are checked. `Effective Keys/s` counts **keys (EC points)**, so the number of
-> addresses examined is twice this rate — see
+> addresses examined is twice this rate (three times with
+> [`enableP2shP2wpkh`](#nested-segwit-addresses-3-enablep2shp2wpkh)) — see
 > [Keys versus addresses](#keys-versus-addresses).
 
 | GPU Model                    | CPU / Host          | Key Range (Bits) | Grid Size (Bits) | keysPerWorkItem | Effective Keys/s (~)             | Vast.ai USD/h ¹ | USD per 10¹² keys ¹ |
@@ -1918,7 +1922,7 @@ Statistics: [uptime 43 min] [Generated 128.0 M/s (333258 M total)] [-> LMDB 2.00
 |---|---|
 | `uptime N min` | **Lifetime** elapsed minutes since the scan started. |
 | `Generated <rate> (<N> M total)` | **The headline performance number: the rate of candidate private keys the producers fully compute** (windowed rate + lifetime total in millions). On a GPU run this is the real key-generation output. It counts **keys (EC points)**, not addresses — see *Keys vs. addresses* below. Auto-scales across `/s`, `k/s`, `M/s`, `G/s`, always with four significant digits (`1.400 G/s`, `130.0 M/s`) so two tuning runs stay comparable across a unit boundary. |
-| `-> LMDB <rate> (<N> M lookups total), NN.NN% pre-filtered` | The rate of hash160 **address** lookups that survive the GPU pre-filter and actually reach the consumer/LMDB (windowed rate + lifetime total). `pre-filtered` is the share of the potential address lookups the filter eliminated before LMDB (see below); it is omitted when no pre-filter is active (full transfer). |
+| `-> LMDB <rate> (<N> M lookups total), NN.NN% pre-filtered` | The rate of hash160 **address** lookups that survive the GPU pre-filter and actually reach the consumer/LMDB (windowed rate + lifetime total). `pre-filtered` is the share of the potential address lookups the filter eliminated before LMDB (see below); it is omitted when no pre-filter is active (full transfer). It reckons with two lookups per candidate, three with `enableP2shP2wpkh`. |
 | `rate window Ns` | The trailing window (`statisticsRateWindowSeconds`) the two rates are averaged over. |
 | `Keys per producer: <label>=N (NN.N%), …` | Candidates generated per running producer plus its **share of the total**, keyed by `<keyProducerId> (<Strategy>, <CPU\|GPU>)` so concurrently running producers are told apart. The **strategy** (`Random`, `Bip39`, `Incremental`, `Socket`, `WebSocket`, `Zmq`) is derived from the key producer; the **backend** (`CPU` for `producerJava`/`producerJavaSecretsFiles`, `GPU` for `producerOpenCL`) from the producer. `none` until the first batch. **This is the field to read when running more than one device** — see *Comparing producers* below. Read it alongside `Producer blocked (queue full)`: while that counter is rising the consumer is the bottleneck, so the shares describe what the queue allowed each producer to deliver rather than what the devices are capable of. |
 | `Producers running: N` | Number of producers currently in the `RUNNING` state. |
@@ -1953,8 +1957,10 @@ is far below what you expect, tune it separately with
 
 Why `Generated` and `-> LMDB` count different things: `Generated` counts **candidate private keys** — secp256k1 points, one full scalar multiplication each.
 From every such key the tool derives **two** hash160 addresses: the **compressed** and the
-**uncompressed** form, and both are checked. So the number of *addresses* examined is **twice** the
-`Generated` rate:
+**uncompressed** form, and both are checked. With
+[`consumerJava.enableP2shP2wpkh`](#nested-segwit-addresses-3-enablep2shp2wpkh) a third one is added, the nested
+SegWit script hash. So the number of *addresses* examined is **twice** the `Generated` rate, or three times with
+that setting:
 
 - `Generated 128.0 M/s` ⇒ 128 M keys/s ⇒ **~256 M addresses/s** (compressed + uncompressed) hashed and
   probed against the filter.

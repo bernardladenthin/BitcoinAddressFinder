@@ -16,7 +16,10 @@ package net.ladenthin.bitcoinaddressfinder.configuration;
  */
 public enum KernelProfileStage {
 
-    /** The complete kernel: EC point generation + both (uncompressed and compressed) hash160 chains. */
+    /**
+     * The complete kernel: EC point generation + both (uncompressed and compressed) hash160 chains, and the nested
+     * SegWit chain when {@link CProducerOpenCL#checkP2shP2wpkh} is on. The other two stages leave that one out.
+     */
     FULL,
 
     /**
