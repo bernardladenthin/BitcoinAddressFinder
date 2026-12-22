@@ -55,9 +55,10 @@ Per work-item:
    same anchor `P₀` (§5, Stage 1). The fixed multiples `m·G` come from a host-uploaded `i·G` table,
    and a single **Montgomery simultaneous inversion** covers a whole `KEYS_BATCH_INV`-sized
    sub-batch.
-3. **Per key** — two hash160 chains (SHA-256 → RIPEMD-160 of the uncompressed and the compressed SEC
-   public key), then a 128-byte output entry (108 bytes until the nested SegWit script-hash slot was
-   added; every measurement in this document before 2026-12-22 used the 108-byte entry). In compact mode a GPU Binary Fuse 8 filter decides
+3. **Per key** — three hash160 chains (SHA-256 → RIPEMD-160 of the uncompressed SEC public key, of the
+   compressed one, and of the nested SegWit redeem script over the compressed key's hash), then a 128-byte
+   output entry on a 128-byte boundary. **Every measurement in this document before 2026-12-23 is of a kernel
+   with the first two chains and a 108-byte entry.** In compact mode a GPU Binary Fuse 8 filter decides
    which entries are emitted (claimed with `atomic_add`, OpenCL 2.0+).
 
 **Field layer** (`src/main/resources/copyfromhashcat/inc_ecc_secp256k1.cl`): 8×`u32` limbs;
@@ -1224,18 +1225,15 @@ The three modes (each rebuilds the kernel in `@Setup`, outside timing):
 | `kernelProfileStage` | kernel does | define |
 |---|---|---|
 | `NO_HASH160` | EC point generation only (hash160 slots filled from X) | `-D PROFILE_SKIP_HASH160` |
-| `ONE_HASH160` | EC + one hash160 chain (compressed reuses uncompressed) | `-D PROFILE_SKIP_SECOND_HASH160` |
-| `FULL` (default) | EC + both hash160 chains (the real kernel) | *(none)* |
-
-With `consumerJava.enableP2shP2wpkh` the `FULL` kernel runs a third chain (the nested SegWit script hash); the two
-other stages leave it out.
+| `ONE_HASH160` | EC + one hash160 chain (the other two reuse its hash) | `-D PROFILE_SKIP_SECOND_HASH160` |
+| `FULL` (default) | EC + all three hash160 chains (the real kernel) | *(none)* |
 
 **Interpreting it** — throughput is inverse time, so convert each mode to a per-op time `t = 1/ops`
 (compact mode, so transfer is negligible and `t` is ~pure compute):
 
 - EC arithmetic = `t(NO_HASH160)`
 - one hash160 chain = `t(ONE_HASH160) − t(NO_HASH160)`
-- the second hash160 chain = `t(FULL) − t(ONE_HASH160)`
+- the other two hash160 chains = `t(FULL) − t(ONE_HASH160)`
 - as a share of the kernel: divide each by `t(FULL)`.
 
 **Caveats.** The non-`FULL` modes emit **incorrect** hash160s (they skip the real hashing) — this is
@@ -1261,14 +1259,19 @@ Per-op-time attribution of the **full kernel**:
 | hash160 chain #2 (compressed) | 19.2% |
 | **both hash160 chains** | **43%** |
 
+This attribution is of the kernel with two chains. The third one (nested SegWit) hashes one SHA-256 block and one
+RIPEMD-160 block, exactly what chain #2 does, so it should add about chain #2's 19 % to the kernel time, i.e. cost
+about 16 % of the keys/s. Derived, not measured on a GPU; on pocl (4-core cloud CPU, `batchSizeInBits=15`,
+`keysPerWorkItem=128`, full transfer) it added 23 %.
+
 This **refines the old §2 estimate** ("EC ≈ 60–75%, hashing ≈ 30%"): after Stage 4 the split is closer
 to **EC 57% / hashing 43%** — hashing is a larger slice than previously assumed, and the two chains
 are comparable (the uncompressed SEC is 2 SHA-256 blocks vs 1 for compressed, but both share a
 RIPEMD-160, so the gap is only ~4 pts). Direct consequences for what to optimize next:
 
-- **Both hash160 chains (uncompressed and compressed) are mandatory and must always be computed** —
-  dropping either is explicitly out of scope (the tool must find both legacy/uncompressed and
-  compressed addresses). The 43% hashing cost is therefore a target for *faster* hashing
+- **All hash160 chains (uncompressed, compressed, nested SegWit) are mandatory and must always be computed** —
+  dropping one is explicitly out of scope (the tool must find uncompressed, compressed and nested SegWit
+  addresses). The 43% hashing cost is therefore a target for *faster* hashing
   (e.g. SHA-256/RIPEMD-160 micro-optimisation, sharing work between the two chains), **not** for
   skipping a chain. The `NO_HASH160`/`ONE_HASH160` modes above are **diagnostic only** — they exist
   to measure the split, never to run in production.

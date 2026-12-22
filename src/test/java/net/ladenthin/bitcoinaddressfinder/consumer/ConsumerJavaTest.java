@@ -975,7 +975,8 @@ public class ConsumerJavaTest {
             List<String> argumentsDebug = logCaptor.getDebugLogs();
             List<String> argumentsTrace = logCaptor.getTraceLogs();
             assertThat(argumentsDebug, hasSize(2));
-            assertThat(argumentsTrace, hasSize(9));
+            // consumeKeys, three lines for each of the three lookups, two misses
+            assertThat(argumentsTrace, hasSize(12));
 
             ECKey unknownKeyUncompressed =
                     new TestAddresses1337(1, false).getECKeys().get(0);
@@ -995,10 +996,13 @@ public class ConsumerJavaTest {
             assertThat(argumentsTrace.get(4), startsWith("Time before lookup.containsAddress: "));
             assertThat(argumentsTrace.get(5), startsWith("Time after lookup.containsAddress: "));
             assertThat(argumentsTrace.get(6), startsWith("Time delta: "));
+            assertThat(argumentsTrace.get(7), startsWith("Time before lookup.containsAddress: "));
+            assertThat(argumentsTrace.get(8), startsWith("Time after lookup.containsAddress: "));
+            assertThat(argumentsTrace.get(9), startsWith("Time delta: "));
 
             // assert for expected miss messages
-            assertThat(argumentsTrace.get(7), is(equalTo(missMessageUncompressed)));
-            assertThat(argumentsTrace.get(8), is(equalTo(missMessageCompressed)));
+            assertThat(argumentsTrace.get(10), is(equalTo(missMessageUncompressed)));
+            assertThat(argumentsTrace.get(11), is(equalTo(missMessageCompressed)));
         }
         consumerJava.interrupt();
     }
@@ -1059,7 +1063,8 @@ public class ConsumerJavaTest {
             assertThat(consumerJava.vanityHits.get(), is(equalTo(0L)));
 
             List<String> arguments = logCaptor.getErrorLogs();
-            assertThat(arguments, hasSize(6));
+            // A wrong compressed key makes the nested SegWit script hash over its hash wrong as well.
+            assertThat(arguments, hasSize(compressed ? 10 : 6));
 
             if (compressed) {
                 assertThat(arguments.get(0), is(equalTo("fromPrivateCompressed.getPubKeyHash() != hash160Compressed")));
@@ -1079,6 +1084,16 @@ public class ConsumerJavaTest {
                 assertThat(
                         arguments.get(5),
                         is(equalTo("hash160CompressedFromEcKey: 879f5696d90c1c280fa3c7d77723ebc59d7ac108")));
+                assertThat(
+                        arguments.get(6),
+                        is(equalTo("script hash derived from fromPrivateCompressed != p2shP2wpkhScriptHash")));
+                assertThat(arguments.get(7), is(equalTo("getSecretKey: 1337")));
+                assertThat(arguments.get(8), startsWith("p2shP2wpkhScriptHash: "));
+                assertThat(
+                        arguments.get(9),
+                        is(equalTo("p2shP2wpkhScriptHashFromEcKey: "
+                                + Hex.encodeHexString(PublicKeyBytes.fromPrivate(BigInteger.valueOf(1337))
+                                        .getP2shP2wpkhScriptHash()))));
             } else {
                 assertThat(
                         arguments.get(0),

@@ -8,18 +8,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
-- **Nested SegWit addresses (`3…`, P2SH-P2WPKH, BIP49) are found with `consumerJava.enableP2shP2wpkh`**
-  (default `false`). Up to now every key was looked up by the hash160 of its uncompressed and of its
-  compressed public key, which covers `1…` and `bc1q…`; a `3…` address was imported into the database but
-  never matched, since it carries the hash of a redeem script. With the setting on, that hash is the third
-  lookup per key. An OpenCL kernel computes it on the GPU, probes the `FUSE_8` or `FUSE_16` filter with it and
-  transfers it with the key, in compact and in full-transfer mode. A hit is logged as
+- **Nested SegWit addresses (`3…`, P2SH-P2WPKH, BIP49) are found.** Up to now every key was looked up by the
+  hash160 of its uncompressed and of its compressed public key, which covers `1…` and `bc1q…`; a `3…` address
+  was imported into the database but never matched, since it carries the hash of a redeem script. That hash is now
+  the third lookup of every key, without a setting. The OpenCL kernel computes it on the GPU, probes the `FUSE_8`
+  or `FUSE_16` filter with it and transfers it with the key, in compact and in full-transfer mode. **It costs GPU
+  throughput: about 16 % fewer keys/s, derived from the stage attribution on an RTX 3070 Laptop and not measured on
+  a GPU yet**; `checkedKeys` and the `-> LMDB` rate count three lookups per key. A hit is logged as
   `P2SH-P2WPKH address: [3…]` and reported to result listeners with that address and the script hash. A `3…`
   address of a multisig script cannot be found from a single key. Raised in discussion #433.
 
 ### Changed
-- **The largest `batchSizeInBits` is 23 (was 24), for every producer and whether or not
-  `enableP2shP2wpkh` is on.** The output entry of the OpenCL kernel grew from 108 to 128 bytes for the nested
+- **The largest `batchSizeInBits` is 23 (was 24), for every producer.** The output entry of the OpenCL kernel grew from 108 to 128 bytes for the nested
   SegWit script hash, and 2^24 entries of that size no longer fit one buffer. **A configuration with
   `batchSizeInBits: 24` is refused at start and has to be lowered to 23**; the message names both numbers and the
   reason. `keysPerWorkItem` is best tuned again with `TuneConfiguration`, whose default candidates end at 23 now:
@@ -27,6 +27,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   entry, the best arm at 23 was 2 to 3 % slower than at 24 on two NVIDIA laptop GPUs and 7 to 8 % slower on an
   RX 7900 XTX (out-of-line kernel), and faster than at 24 on two integrated GPUs; the 128-byte entry itself has
   not been measured.
+- **The output entries of the OpenCL kernel are aligned to 128 bytes, and the host reads them faster.** The header
+  with the count word takes 128 bytes instead of 4, so an entry lies in one 128-byte cache line instead of two. The
+  host copies X and Y into the public key in one step and shares two stateless helpers between all keys: 87 instead
+  of 112 ns and 468 instead of 604 bytes of heap per key (JMH, one core of a cloud machine).
 - **logback-classic 1.6.8, Error Prone 2.53.0, spotless-maven-plugin 3.12.0, maven-artifact 3.10.2,
   `ossf/scorecard-action` v2.6.0, `github/codeql-action` v4.39.4 and `anthropics/claude-code-action`
   v1.0.286**, in step with the sibling repositories (Dependabot had moved the other three to Error

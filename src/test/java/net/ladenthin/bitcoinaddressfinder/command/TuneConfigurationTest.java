@@ -29,7 +29,6 @@ import java.io.File;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
-import java.util.Objects;
 import java.util.Set;
 import net.ladenthin.bitcoinaddressfinder.LMDBBase;
 import net.ladenthin.bitcoinaddressfinder.LMDBPlatformAssume;
@@ -616,37 +615,6 @@ public class TuneConfigurationTest extends LMDBBase {
         // assert
         assertThat(tuneConfiguration.getResults(), hasSize(1));
         assertThat(tuneConfiguration.getResults().get(0).batchSizeInBits(), is(equalTo(gridBits)));
-    }
-
-    /**
-     * The tuner builds its OpenCL arms itself, not through {@code Finder.configureProducer}, so it has to hand
-     * {@code consumerJava.enableP2shP2wpkh} to the kernel itself: otherwise it would measure a kernel without the
-     * third hash while the run uses one with it.
-     */
-    @OpenCLTest
-    @Test
-    public void run_openClProducerAndP2shP2wpkhConsumer_buildsTheArmsWithTheThirdHash() {
-        // arrange
-        new OpenCLPlatformAssume().assumeOpenClLibraryAvailableAndOneOpenCL2_0OrGreaterDeviceAvailable();
-        int gridBits = Math.min(4, new OpenCLPlatformAssume().maxGridBitsForAvailableDevice());
-        CTuneConfiguration cTuneConfiguration = cpuTuneConfiguration();
-        cTuneConfiguration.finder.producerJava.clear();
-        Objects.requireNonNull(cTuneConfiguration.finder.consumerJava).enableP2shP2wpkh = true;
-        CProducerOpenCL cProducerOpenCL = new CProducerOpenCL();
-        cProducerOpenCL.keyProducerId = "tuneKeyProducer";
-        cProducerOpenCL.enableGpuFilter = false;
-        cTuneConfiguration.finder.producerOpenCL.add(cProducerOpenCL);
-        cTuneConfiguration.batchSizeInBitsCandidates = List.of(gridBits);
-        cTuneConfiguration.keysPerWorkItemCandidates = List.of(1);
-        cTuneConfiguration.extendSweepWhenWinnerIsAtTheEdge = false;
-
-        // act
-        TuneConfiguration tuneConfiguration = new TuneConfiguration(cTuneConfiguration);
-        tuneConfiguration.run();
-
-        // assert — the arm ran, and its template carries the setting the kernel was built with
-        assertThat(tuneConfiguration.getResults(), hasSize(1));
-        assertThat(cProducerOpenCL.checkP2shP2wpkh, is(true));
     }
 
     /**

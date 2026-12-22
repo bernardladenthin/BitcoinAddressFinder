@@ -39,7 +39,6 @@ public class StatisticsTest {
                 2_000_000.0, // lookup rate/s (post-filter)
                 3_900_000_000L, // candidates generated (lifetime)
                 130_000_000.0, // generation rate/s (pre-filter)
-                2, // hash160 lookups per candidate
                 60L,
                 159_000_000L, // sum of contains time -> avg 3 ms
                 generatedKeysByProducer,
@@ -54,7 +53,7 @@ public class StatisticsTest {
         assertThat(
                 result,
                 is(equalTo("Statistics: [uptime 3 min] [Generated 130.0 M/s (3900 M total)]"
-                        + " [-> LMDB 2.000 M/s (53 M lookups total), 99.23% pre-filtered] [rate window 60s]"
+                        + " [-> LMDB 2.000 M/s (53 M lookups total), 99.49% pre-filtered] [rate window 60s]"
                         + " [Keys per producer: exampleOpenCL (Random, GPU)=3.000 G (76.9%),"
                         + " exampleRandom (Random, CPU)=900.0 M (23.1%)]"
                         + " [Producers running: 2] [Consumers running: 4]"
@@ -64,7 +63,7 @@ public class StatisticsTest {
     }
 
     /**
-     * Full-transfer (no GPU pre-filter): every generated candidate reaches LMDB as two hash160
+     * Full-transfer (no GPU pre-filter): every generated candidate reaches LMDB as three hash160
      * lookups, so there is nothing to pre-filter and the {@code % pre-filtered} clause is omitted
      * rather than printed as {@code 0.00%}.
      */
@@ -73,14 +72,13 @@ public class StatisticsTest {
         // arrange
         Statistics statistics = new Statistics();
 
-        // act — 100 M candidates/s -> 200 M lookups/s (both variants of every candidate)
+        // act — 100 M candidates/s -> 300 M lookups/s (all three hashes of every candidate)
         String result = statistics.createStatisticsMessage(
                 180_000L,
-                400_000_000L,
-                200_000_000.0,
+                600_000_000L,
+                300_000_000.0,
                 200_000_000L,
                 100_000_000.0,
-                2, // hash160 lookups per candidate
                 60L,
                 0L,
                 new TreeMap<>(),
@@ -95,7 +93,7 @@ public class StatisticsTest {
         assertThat(
                 result,
                 is(equalTo("Statistics: [uptime 3 min] [Generated 100.0 M/s (200 M total)]"
-                        + " [-> LMDB 200.0 M/s (400 M lookups total)] [rate window 60s]"
+                        + " [-> LMDB 300.0 M/s (600 M lookups total)] [rate window 60s]"
                         + " [Keys per producer: none] [Producers running: 0] [Consumers running: 0]"
                         + " [Consumer ready for work (queue empty): 0] [Producer blocked (queue full): 0]"
                         + " [Average contains time: 0 ns] [keys queue size: 0] [Hits: 0]")));
@@ -246,16 +244,16 @@ public class StatisticsTest {
     }
     // </editor-fold>
 
-    // <editor-fold defaultstate="collapsed" desc="lookupsPerCandidate">
+    // <editor-fold defaultstate="collapsed" desc="three lookups per candidate">
     /**
-     * With {@code enableP2shP2wpkh} every candidate stands for three lookups, not two: 100 M candidates/s are
+     * Every candidate stands for three lookups (uncompressed, compressed, nested SegWit): 100 M candidates/s are
      * 300 M potential lookups/s, so 3 M/s reaching LMDB are 99 % pre-filtered. Reckoned with two per candidate the
      * line would say 98.50 %.
      */
     @Test
     public void createStatisticsMessage_threeLookupsPerCandidate_reckonsThePreFilterShareWithThree() {
         // act
-        String result = createMessage(3, 3_000_000.0, 100_000_000.0);
+        String result = createMessage(3_000_000.0, 100_000_000.0);
 
         // assert
         assertThat(result, containsString(", 99.00% pre-filtered]"));
@@ -265,7 +263,7 @@ public class StatisticsTest {
     @Test
     public void createStatisticsMessage_threeLookupsPerCandidateFullTransfer_omitsPreFilterClause() {
         // act
-        String result = createMessage(3, 300_000_000.0, 100_000_000.0);
+        String result = createMessage(300_000_000.0, 100_000_000.0);
 
         // assert
         assertThat(result, not(containsString("pre-filtered")));
@@ -275,13 +273,13 @@ public class StatisticsTest {
     @Test
     public void createStatisticsMessage_threeLookupsPerCandidateTwoArrive_showsThePreFilterClause() {
         // act
-        String result = createMessage(3, 200_000_000.0, 100_000_000.0);
+        String result = createMessage(200_000_000.0, 100_000_000.0);
 
         // assert
         assertThat(result, containsString(", 33.33% pre-filtered]"));
     }
 
-    private static String createMessage(int lookupsPerCandidate, double lookupRate, double generatedRate) {
+    private static String createMessage(double lookupRate, double generatedRate) {
         return new Statistics()
                 .createStatisticsMessage(
                         180_000L,
@@ -289,7 +287,6 @@ public class StatisticsTest {
                         lookupRate,
                         200_000_000L,
                         generatedRate,
-                        lookupsPerCandidate,
                         60L,
                         0L,
                         new TreeMap<>(),
@@ -318,7 +315,6 @@ public class StatisticsTest {
                 0.0, // lookup rate/s -> exactly the boundary
                 200_000_000L, // generated lifetime
                 100_000_000.0, // generation rate/s (> 0, so potentialLookups > 0)
-                2, // hash160 lookups per candidate
                 60L,
                 0L,
                 new TreeMap<>(),

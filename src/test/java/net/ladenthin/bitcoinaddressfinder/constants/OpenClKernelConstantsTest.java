@@ -131,8 +131,8 @@ public class OpenClKernelConstantsTest {
 
     @Test
     public void byteExact_derivedArrayCapacityBounds() {
-        // Bound derived from the unified 128-byte entry stride minus the 4-byte header word.
-        assertThat(OpenClKernelConstants.MAXIMUM_CHUNK_ELEMENTS, is(16_777_215));
+        // Bound derived from the unified 128-byte entry stride minus the header, which takes one stride.
+        assertThat(OpenClKernelConstants.MAXIMUM_CHUNK_ELEMENTS, is(16_777_214));
         // The nested SegWit hash slot grew the entry from 108 to 128 bytes: 2^24 entries plus the
         // header no longer fit Integer.MAX_VALUE bytes, so the grid-size cap is 23 (was 24).
         assertThat(OpenClKernelConstants.BIT_COUNT_FOR_MAX_CHUNKS_ARRAY, is(23));
@@ -147,7 +147,7 @@ public class OpenClKernelConstantsTest {
 
     @Test
     public void byteExact_unifiedOutputBufferFormat() {
-        assertThat(OpenClKernelConstants.OUTPUT_HEADER_SIZE_BYTES, is(4));
+        assertThat(OpenClKernelConstants.OUTPUT_HEADER_SIZE_BYTES, is(128));
         assertThat(OpenClKernelConstants.OUTPUT_COUNT_FULL_TRANSFER_SENTINEL, is(0xFFFF_FFFF));
         // field sizes
         assertThat(OpenClKernelConstants.OUTPUT_ENTRY_INDEX_SIZE_BYTES, is(4));
@@ -165,5 +165,17 @@ public class OpenClKernelConstantsTest {
         assertThat(OpenClKernelConstants.OUTPUT_ENTRY_HASH160_P2SH_P2WPKH_BYTE_OFFSET, is(108));
         assertThat(OpenClKernelConstants.OUTPUT_ENTRY_END_BYTE_OFFSET, is(128));
         assertThat(OpenClKernelConstants.OUTPUT_ENTRY_SIZE_BYTES, is(128));
+    }
+
+    /**
+     * Every entry has to start on a 128-byte boundary of the buffer. OpenCL aligns a buffer to at least 128 bytes
+     * ({@code CL_DEVICE_MEM_BASE_ADDR_ALIGN} is at least 1024 bits on a full-profile device), so an aligned entry
+     * lies in one 128-byte cache line; behind a header of 4 bytes, as it once was, every entry lay across two.
+     */
+    @Test
+    public void outputEntries_startOnA128ByteBoundary() {
+        final int alignment = 128;
+        assertThat(OpenClKernelConstants.OUTPUT_HEADER_SIZE_BYTES % alignment, is(0));
+        assertThat(OpenClKernelConstants.OUTPUT_ENTRY_SIZE_BYTES % alignment, is(0));
     }
 }

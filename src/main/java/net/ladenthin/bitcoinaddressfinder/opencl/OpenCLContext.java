@@ -147,14 +147,6 @@ public class OpenCLContext implements ReleaseCLObject {
     @VisibleForTesting
     static final String PROFILE_SKIP_HASH160_BUILD_OPTION = "-D PROFILE_SKIP_HASH160";
 
-    /**
-     * Kernel define that makes compact mode also compute the nested SegWit (P2SH-P2WPKH) script hash of every
-     * key and probe the GPU filter with it. Appended only when {@link CProducerOpenCL#checkP2shP2wpkh} is
-     * set; without it the kernel is the one without the third hash.
-     */
-    @VisibleForTesting
-    static final String CHECK_P2SH_P2WPKH_BUILD_OPTION = "-D CHECK_P2SH_P2WPKH";
-
     /** NVIDIA verbose-build flag; appended when {@link CProducerOpenCL#logGpuDiagnostics} is set. */
     @VisibleForTesting
     static final String NV_VERBOSE_BUILD_OPTION = "-cl-nv-verbose";
@@ -273,8 +265,7 @@ public class OpenCLContext implements ReleaseCLObject {
      * (already resolved against the device vendor by {@link #resolveEffectiveNoInlineHelpers}). Includes
      * {@link #CL_BUILD_OPTIONS}, plus {@link #LEGACY_BINARY_GCD_INV_MOD_BUILD_OPTION} when
      * {@link CProducerOpenCL#useSafeGcdInverse} is {@code false}, the profiling define for a
-     * non-{@code FULL} {@link CProducerOpenCL#kernelProfileStage}, {@link #CHECK_P2SH_P2WPKH_BUILD_OPTION} when
-     * {@link CProducerOpenCL#checkP2shP2wpkh} is set, {@link #NV_VERBOSE_BUILD_OPTION} when
+     * non-{@code FULL} {@link CProducerOpenCL#kernelProfileStage}, {@link #NV_VERBOSE_BUILD_OPTION} when
      * {@link CProducerOpenCL#logGpuDiagnostics} is set, and {@link #REDUCED_RADIX_FIELD_BUILD_OPTION}
      * when {@link CProducerOpenCL#useReducedRadixField} is set.
      *
@@ -298,9 +289,6 @@ public class OpenCLContext implements ReleaseCLObject {
             case FULL:
             default:
                 break;
-        }
-        if (producerOpenCL.checkP2shP2wpkh) {
-            options.append(' ').append(CHECK_P2SH_P2WPKH_BUILD_OPTION);
         }
         if (producerOpenCL.logGpuDiagnostics) {
             options.append(' ').append(NV_VERBOSE_BUILD_OPTION);
@@ -1386,9 +1374,7 @@ public class OpenCLContext implements ReleaseCLObject {
                 privateKeyBase,
                 producerOpenCL.getOverallWorkSize(),
                 dstByteBuffer,
-                () -> localOpenClTask.releaseHostBuffer(dstByteBuffer),
-                // The kernel was built with CHECK_P2SH_P2WPKH (buildOptions) and wrote the script hash slot.
-                producerOpenCL.checkP2shP2wpkh);
+                () -> localOpenClTask.releaseHostBuffer(dstByteBuffer));
     }
 
     private static List<String> getResourceNamesContent(Collection<String> resourceNames) throws IOException {

@@ -112,7 +112,7 @@ public class OpenCLFilterHitSetIntegrationTest {
         AddressIterable source = iterableOf(filterEntries);
 
         // Build the matching filter and predict the kernel's answer with the SAME filter. The kernel
-        // flags a candidate when either hash160 variant passes, so the prediction must do both.
+        // flags a candidate when any of the three hashes passes, so the prediction must ask for all.
         final Set<BigInteger> expected = new LinkedHashSet<>();
         OpenCLContext context = new OpenCLContext(compactProducerConfig(bits, filterType), bitHelper);
         try {
@@ -176,9 +176,10 @@ public class OpenCLFilterHitSetIntegrationTest {
         }
     }
 
-    /** The kernel flags a candidate when the uncompressed OR the compressed hash160 passes. */
+    /** The kernel flags a candidate when any of its three hashes passes. */
     private static boolean matches(java.util.function.Predicate<ByteBuffer> filter, PublicKeyBytes pkb) {
         return filter.test(ByteBuffer.wrap(pkb.getUncompressedKeyHash()))
-                || filter.test(ByteBuffer.wrap(pkb.getCompressedKeyHash()));
+                || filter.test(ByteBuffer.wrap(pkb.getCompressedKeyHash()))
+                || filter.test(ByteBuffer.wrap(pkb.getP2shP2wpkhScriptHash()));
     }
 }

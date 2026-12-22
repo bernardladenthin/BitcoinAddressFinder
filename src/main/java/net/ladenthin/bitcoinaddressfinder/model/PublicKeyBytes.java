@@ -44,6 +44,10 @@ public class PublicKeyBytes {
 
     private static final Logger LOGGER = LoggerFactory.getLogger(PublicKeyBytes.class);
 
+    // Stateless helpers, shared: one of these objects exists per candidate key, so it carries no copies of them.
+    private static final PrivateKeyValidator PRIVATE_KEY_VALIDATOR = new PrivateKeyValidator();
+    private static final Hash160 HASH160 = new Hash160();
+
     /** Maximum technically representable 256-bit private key value ({@code 2^256 - 1}). */
     public static final BigInteger MAX_TECHNICALLY_PRIVATE_KEY = BigInteger.valueOf(2)
             .pow(Secp256k1Constants.PRIVATE_KEY_MAX_NUM_BITS)
@@ -117,9 +121,6 @@ public class PublicKeyBytes {
     @EqualsAndHashCode.Include
     private final BigInteger secretKey;
 
-    private final PrivateKeyValidator privateKeyValidator;
-    private final Hash160 hash160 = new Hash160();
-
     /**
      * Returns the private-key value backing this instance.
      *
@@ -153,7 +154,7 @@ public class PublicKeyBytes {
      * @return {@code true} if the underlying secret is outside the valid secp256k1 private-key range
      */
     public boolean isOutsidePrivateKeyRange() {
-        return privateKeyValidator.isOutsidePrivateKeyRange(secretKey);
+        return PRIVATE_KEY_VALIDATOR.isOutsidePrivateKeyRange(secretKey);
     }
 
     /**
@@ -190,7 +191,6 @@ public class PublicKeyBytes {
         this.secretKey = secretKey;
         this.uncompressed = uncompressed;
         this.compressed = compressed;
-        this.privateKeyValidator = new PrivateKeyValidator();
     }
 
     /**
@@ -212,8 +212,7 @@ public class PublicKeyBytes {
     }
 
     /**
-     * Canonical constructor with precomputed hashes including the nested SegWit script hash (from GPU output, by a
-     * kernel built with {@code -D CHECK_P2SH_P2WPKH}).
+     * Canonical constructor with precomputed hashes including the nested SegWit script hash (from GPU output).
      *
      * @param secretKey             the underlying secret
      * @param uncompressed          the uncompressed SEC public-key bytes
@@ -236,7 +235,6 @@ public class PublicKeyBytes {
         this.uncompressedKeyHash = uncompressedKeyHash;
         this.compressedKeyHash = compressedKeyHash;
         this.p2shP2wpkhScriptHash = p2shP2wpkhScriptHash;
-        this.privateKeyValidator = new PrivateKeyValidator();
     }
 
     /**
@@ -355,7 +353,7 @@ public class PublicKeyBytes {
      */
     public byte @NonNull [] getUncompressedKeyHash() {
         if (uncompressedKeyHash == null) {
-            uncompressedKeyHash = hash160.hash(uncompressed);
+            uncompressedKeyHash = HASH160.hash(uncompressed);
         }
         return uncompressedKeyHash;
     }
@@ -367,7 +365,7 @@ public class PublicKeyBytes {
      */
     public byte @NonNull [] getCompressedKeyHash() {
         if (compressedKeyHash == null) {
-            compressedKeyHash = hash160.hash(compressed);
+            compressedKeyHash = HASH160.hash(compressed);
         }
         return compressedKeyHash;
     }
@@ -376,16 +374,16 @@ public class PublicKeyBytes {
      * Returns the (lazily computed) hash160 of the nested SegWit (P2SH-P2WPKH) redeem script of the compressed
      * key: {@code RIPEMD-160(SHA-256(OP_0 OP_PUSHBYTES_20 <compressed key hash>))}.
      *
-     * <p>This is the hash a {@code 3…} address of a BIP49 wallet carries. A key from a kernel built with
-     * {@code -D CHECK_P2SH_P2WPKH} carries the hash the GPU computed, which is returned as it is; otherwise it is
-     * computed here from {@link #getCompressedKeyHash()}. SegWit allows compressed keys only, which is why there
-     * is no uncompressed counterpart.
+     * <p>This is the hash a {@code 3…} address of a BIP49 wallet carries. A key from the GPU carries the hash
+     * the kernel computed, which is returned as it is; otherwise it is computed here from
+     * {@link #getCompressedKeyHash()}. SegWit allows compressed keys only, which is why there is no uncompressed
+     * counterpart.
      *
      * @return the 20-byte script hash
      */
     public byte @NonNull [] getP2shP2wpkhScriptHash() {
         if (p2shP2wpkhScriptHash == null) {
-            p2shP2wpkhScriptHash = hash160.hash(createP2wpkhRedeemScript(getCompressedKeyHash()));
+            p2shP2wpkhScriptHash = HASH160.hash(createP2wpkhRedeemScript(getCompressedKeyHash()));
         }
         return p2shP2wpkhScriptHash;
     }
@@ -481,7 +479,7 @@ public class PublicKeyBytes {
 
         final byte[] scriptHash = p2shP2wpkhScriptHash;
         if (scriptHash != null) {
-            final byte[] scriptHashFromEcKey = hash160.hash(createP2wpkhRedeemScript(hash160CompressedFromEcKey));
+            final byte[] scriptHashFromEcKey = HASH160.hash(createP2wpkhRedeemScript(hash160CompressedFromEcKey));
             if (!Arrays.equals(scriptHashFromEcKey, scriptHash)) {
                 LOGGER.error("script hash derived from fromPrivateCompressed != p2shP2wpkhScriptHash");
                 LOGGER.error("getSecretKey: " + getSecretKey());

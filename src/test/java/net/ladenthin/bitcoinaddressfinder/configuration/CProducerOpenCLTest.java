@@ -27,31 +27,6 @@ public class CProducerOpenCLTest {
     }
 
     @Test
-    public void defaults_checkP2shP2wpkh_isFalse() {
-        // arrange + act
-        CProducerOpenCL config = new CProducerOpenCL();
-
-        // assert
-        assertThat(config.checkP2shP2wpkh, is(false));
-    }
-
-    @Test
-    public void json_checkP2shP2wpkh_isNeitherWrittenNorRead() throws Exception {
-        // arrange — Finder sets it from consumerJava.enableP2shP2wpkh; a configuration file cannot
-        ObjectMapper mapper = new ObjectMapper();
-        CProducerOpenCL original = new CProducerOpenCL();
-        original.checkP2shP2wpkh = true;
-
-        // act
-        String json = mapper.writeValueAsString(original);
-        CProducerOpenCL parsed = mapper.readValue("{\"checkP2shP2wpkh\": true}", CProducerOpenCL.class);
-
-        // assert
-        assertThat(json.contains("checkP2shP2wpkh"), is(false));
-        assertThat(parsed.checkP2shP2wpkh, is(false));
-    }
-
-    @Test
     public void defaults_enableProfiling_isFalse() {
         // arrange + act
         CProducerOpenCL config = new CProducerOpenCL();

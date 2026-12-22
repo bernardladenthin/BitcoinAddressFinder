@@ -86,23 +86,4 @@ public class CConsumerJava {
 
     /** Optional vanity pattern (regex) used when {@link #enableVanity} is {@code true}. */
     public @Nullable String vanityPattern;
-
-    /**
-     * Whether to look up the nested SegWit (P2SH-P2WPKH, {@code 3…}) address of every key as well.
-     *
-     * <p>Every key is always looked up by the hash160 of its uncompressed and of its compressed public key,
-     * which covers {@code 1…} (P2PKH) and {@code bc1q…} (P2WPKH) addresses. A {@code 3…} address of a
-     * BIP49 wallet carries the hash160 of the redeem script {@code OP_0 OP_PUSHBYTES_20 <compressed key
-     * hash>} instead, which only this setting computes and looks up: a third lookup per key.
-     *
-     * <p>An OpenCL producer computes the third hash on the GPU and transfers it with the key, in compact and
-     * in full-transfer mode; in compact mode it also lets a key through its GPU filter when any of the three
-     * hashes passes. {@code Finder} and the tuner hand this setting to every OpenCL producer
-     * ({@code CProducerOpenCL#checkP2shP2wpkh}). Only a key from a CPU producer has its third hash computed
-     * by the consumer.
-     *
-     * <p>Default {@code false}: a database without {@code 3…} addresses gains nothing from the third
-     * lookup. A P2SH address of a multisig or other script never matches a single key either way.
-     */
-    public boolean enableP2shP2wpkh = false;
 }

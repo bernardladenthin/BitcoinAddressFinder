@@ -45,13 +45,6 @@ public class OpenCLGridResult implements AutoCloseable {
     @ToString.Exclude
     private final @Nullable Runnable onClose;
 
-    /**
-     * Whether the kernel wrote the nested SegWit (P2SH-P2WPKH) script hash slot of every entry: it was built
-     * with {@code -D CHECK_P2SH_P2WPKH}. Only then is the slot read; a kernel built without it leaves the slot
-     * unwritten, so whatever the pooled buffer holds there is no hash of this batch.
-     */
-    private final boolean p2shP2wpkhScriptHashTransferred;
-
     private boolean closed = false;
 
     /**
@@ -74,30 +67,10 @@ public class OpenCLGridResult implements AutoCloseable {
      * @param onClose       returns {@code result} to the pool; run once by {@link #close()}
      */
     OpenCLGridResult(BigInteger secretKeyBase, int workSize, ByteBuffer result, @Nullable Runnable onClose) {
-        this(secretKeyBase, workSize, result, onClose, false);
-    }
-
-    /**
-     * Constructs a result backed by a pooled buffer, saying whether the kernel wrote the script hash slot.
-     *
-     * @param secretKeyBase                    the base secret used by the kernel for this batch
-     * @param workSize                         the number of keys in this batch
-     * @param result                           the raw OpenCL result buffer (checked out from the task's pool)
-     * @param onClose                          returns {@code result} to the pool; run once by {@link #close()}
-     * @param p2shP2wpkhScriptHashTransferred  whether the kernel was built with {@code -D CHECK_P2SH_P2WPKH} and
-     *                                         wrote the nested SegWit script hash of every entry
-     */
-    OpenCLGridResult(
-            BigInteger secretKeyBase,
-            int workSize,
-            ByteBuffer result,
-            @Nullable Runnable onClose,
-            boolean p2shP2wpkhScriptHashTransferred) {
         this.secretKeyBase = secretKeyBase;
         this.workSize = workSize;
         this.result = result;
         this.onClose = onClose;
-        this.p2shP2wpkhScriptHashTransferred = p2shP2wpkhScriptHashTransferred;
     }
 
     /**
@@ -181,7 +154,7 @@ public class OpenCLGridResult implements AutoCloseable {
 
         PublicKeyBytes[] publicKeys = new PublicKeyBytes[entryCount];
         for (int slot = 0; slot < entryCount; slot++) {
-            publicKeys[slot] = readEntry(readOnlyResult, slot, secretKeyBase, p2shP2wpkhScriptHashTransferred);
+            publicKeys[slot] = readEntry(readOnlyResult, slot, secretKeyBase);
         }
         return publicKeys;
     }
@@ -208,8 +181,7 @@ public class OpenCLGridResult implements AutoCloseable {
      *   <li>{@code CHUNK_SIZE_01_NUM_BYTES_BIG_ENDIAN_Y}: Y coordinate (Big-Endian)</li>
      *   <li>{@code CHUNK_SIZE_10_NUM_BYTES_RIPEMD160_UNCOMPRESSED}: RIPEMD-160 hash of the uncompressed key</li>
      *   <li>{@code CHUNK_SIZE_11_NUM_BYTES_RIPEMD160_COMPRESSED}: RIPEMD-160 hash of the compressed key</li>
-     *   <li>{@code CHUNK_SIZE_12_NUM_BYTES_RIPEMD160_P2SH_P2WPKH}: hash160 of the nested SegWit redeem script,
-     *       read only when the kernel wrote it</li>
+     *   <li>{@code CHUNK_SIZE_12_NUM_BYTES_RIPEMD160_P2SH_P2WPKH}: hash160 of the nested SegWit redeem script</li>
      * </ul>
      * <p>
      * The method reads and assembles the uncompressed public key in SEC format
@@ -222,14 +194,12 @@ public class OpenCLGridResult implements AutoCloseable {
      * @param resultBuffer the buffer containing OpenCL results (read as little-endian)
      * @param slot the zero-based slot position of the entry within the output buffer
      * @param secretKeyBase the base secret key used to derive the current key
-     * @param p2shP2wpkhScriptHashTransferred whether the entry's nested SegWit script hash slot was written
      * @return the reconstructed {@link PublicKeyBytes} object
      * @throws RuntimeException if the key bytes are invalid (e.g. all coordinate bytes are zero)
      */
-    private static final PublicKeyBytes readEntry(
-            ByteBuffer resultBuffer, int slot, BigInteger secretKeyBase, boolean p2shP2wpkhScriptHashTransferred) {
-        // Unified entry: a leading 4-byte count header, then 128-byte entries whose first 4
-        // bytes are the work_item_index, followed by X/Y/hash160 at the OUTPUT_ENTRY_* offsets.
+    private static final PublicKeyBytes readEntry(ByteBuffer resultBuffer, int slot, BigInteger secretKeyBase) {
+        // Unified entry: a leading 128-byte header, then 128-byte entries whose first 4 bytes
+        // are the work_item_index, followed by X/Y/hash160 at the OUTPUT_ENTRY_* offsets.
         final int entryBaseInByteBuffer =
                 OpenClKernelConstants.OUTPUT_HEADER_SIZE_BYTES + OpenClKernelConstants.OUTPUT_ENTRY_SIZE_BYTES * slot;
 
@@ -246,24 +216,15 @@ public class OpenCLGridResult implements AutoCloseable {
             return PublicKeyBytes.INVALID_KEY_ONE;
         }
 
-        // Get X
-        byte[] xFromBigEndian = new byte[OpenClKernelConstants.CHUNK_SIZE_00_NUM_BYTES_BIG_ENDIAN_X];
+        // X and Y lie next to each other in the entry, as they do in the SEC format (04 || X || Y),
+        // so both go straight into the key in one copy.
+        byte[] uncompressedFromBigEndian = new byte[PublicKeyBytes.PUBLIC_KEY_UNCOMPRESSED_BYTES];
+        uncompressedFromBigEndian[0] = OpenClKernelConstants.SEC_PREFIX_UNCOMPRESSED_ECDSA_POINT;
         resultBuffer.get(
                 entryBaseInByteBuffer + OpenClKernelConstants.OUTPUT_ENTRY_X_BYTE_OFFSET,
-                xFromBigEndian,
-                0,
-                xFromBigEndian.length);
-
-        // Get Y
-        byte[] yFromBigEndian = new byte[OpenClKernelConstants.CHUNK_SIZE_01_NUM_BYTES_BIG_ENDIAN_Y];
-        resultBuffer.get(
-                entryBaseInByteBuffer + OpenClKernelConstants.OUTPUT_ENTRY_Y_BYTE_OFFSET,
-                yFromBigEndian,
-                0,
-                yFromBigEndian.length);
-
-        // Assemble uncompressed key
-        byte[] uncompressedFromBigEndian = PublicKeyBytes.assembleUncompressedPublicKey(xFromBigEndian, yFromBigEndian);
+                uncompressedFromBigEndian,
+                OpenClKernelConstants.SEC_PREFIX_NUM_BYTES,
+                OpenClKernelConstants.TWO_COORDINATES_NUM_BYTES);
 
         // Get RIPEMD160 for uncompressed key
         byte[] ripemd160Uncompressed = new byte[OpenClKernelConstants.CHUNK_SIZE_10_NUM_BYTES_RIPEMD160_UNCOMPRESSED];
@@ -281,6 +242,14 @@ public class OpenCLGridResult implements AutoCloseable {
                 0,
                 ripemd160Compressed.length);
 
+        // Get RIPEMD160 of the nested SegWit redeem script
+        byte[] ripemd160P2shP2wpkh = new byte[OpenClKernelConstants.CHUNK_SIZE_12_NUM_BYTES_RIPEMD160_P2SH_P2WPKH];
+        resultBuffer.get(
+                entryBaseInByteBuffer + OpenClKernelConstants.OUTPUT_ENTRY_HASH160_P2SH_P2WPKH_BYTE_OFFSET,
+                ripemd160P2shP2wpkh,
+                0,
+                ripemd160P2shP2wpkh.length);
+
         if (ENABLE_UNCOMPRESSED_KEY_VALIDATION) {
             boolean allZero = PublicKeyBytes.isAllCoordinateBytesZero(uncompressedFromBigEndian);
             if (allZero) {
@@ -289,22 +258,12 @@ public class OpenCLGridResult implements AutoCloseable {
             }
         }
 
-        if (p2shP2wpkhScriptHashTransferred) {
-            // Computed by the kernel; the host must not hash a GPU key itself.
-            byte[] ripemd160P2shP2wpkh = new byte[OpenClKernelConstants.CHUNK_SIZE_12_NUM_BYTES_RIPEMD160_P2SH_P2WPKH];
-            resultBuffer.get(
-                    entryBaseInByteBuffer + OpenClKernelConstants.OUTPUT_ENTRY_HASH160_P2SH_P2WPKH_BYTE_OFFSET,
-                    ripemd160P2shP2wpkh,
-                    0,
-                    ripemd160P2shP2wpkh.length);
-            return new PublicKeyBytes(
-                    secret,
-                    uncompressedFromBigEndian,
-                    PublicKeyBytes.createCompressedBytes(uncompressedFromBigEndian),
-                    ripemd160Uncompressed,
-                    ripemd160Compressed,
-                    ripemd160P2shP2wpkh);
-        }
-        return new PublicKeyBytes(secret, uncompressedFromBigEndian, ripemd160Uncompressed, ripemd160Compressed);
+        return new PublicKeyBytes(
+                secret,
+                uncompressedFromBigEndian,
+                PublicKeyBytes.createCompressedBytes(uncompressedFromBigEndian),
+                ripemd160Uncompressed,
+                ripemd160Compressed,
+                ripemd160P2shP2wpkh);
     }
 }

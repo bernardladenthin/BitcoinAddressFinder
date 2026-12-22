@@ -235,8 +235,9 @@ public class OpenClTask implements ReleaseCLObject {
      * @return the destination buffer size in bytes
      */
     private static long dstSizeInBytes(CProducerOpenCL cProducer) {
-        // Unified output buffer: a 4-byte count header followed by overallWorkSize entries of
-        // OUTPUT_ENTRY_SIZE_BYTES (128) each. This is also exactly compact mode's worst case
+        // Unified output buffer: a header of one entry's size (its first word is the count)
+        // followed by overallWorkSize entries of OUTPUT_ENTRY_SIZE_BYTES (128) each. This is also exactly compact
+        // mode's worst case
         // (every candidate is a filter hit), so the single allocation covers both write modes.
         // The (long) cast forces 64-bit multiplication before the addition, preventing int
         // overflow for large work sizes (128 × MAXIMUM_CHUNK_ELEMENTS ≈ 2.1 GB).
@@ -408,7 +409,7 @@ public class OpenClTask implements ReleaseCLObject {
             clApi.finish(commandQueue);
         }
         {
-            // zero-initialise the leading count word so compact mode's atomic_add starts at
+            // zero-initialise the header with the leading count word so compact mode's atomic_add starts at
             // 0 (full mode's work-item 0 overwrites it with the sentinel). Also resets any stale
             // count left in the reused dstMem from the previous launch.
             final ByteBuffer zeroHeader = ByteBuffer.allocateDirect(OpenClKernelConstants.OUTPUT_HEADER_SIZE_BYTES);

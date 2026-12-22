@@ -513,9 +513,9 @@ public class ConsumerJava implements Consumer {
     /**
      * Returns the running total of address lookups performed by this consumer.
      *
-     * <p>One <em>address</em>, not one candidate key: the scan checks both the compressed and the
-     * uncompressed hash160 of every key, so a saturated pipeline advances this by two per candidate,
-     * and by three with {@link CConsumerJava#enableP2shP2wpkh}.
+     * <p>One <em>address</em>, not one candidate key: the scan checks the uncompressed and the compressed
+     * hash160 and the nested SegWit script hash of every key, so a saturated pipeline advances this by
+     * {@link Statistics#LOOKUPS_PER_CANDIDATE} per candidate.
      * Exposed so the {@code TuneConfiguration} command can read net throughput from the same
      * odometer the statistics line renders, rather than introducing a parallel counter that could
      * disagree with the log.
@@ -524,17 +524,6 @@ public class ConsumerJava implements Consumer {
      */
     public long getCheckedKeys() {
         return checkedKeys.get();
-    }
-
-    /**
-     * Returns how many address lookups one candidate key stands for: its uncompressed and its compressed hash160,
-     * and with {@link CConsumerJava#enableP2shP2wpkh} its nested SegWit script hash.
-     *
-     * @return {@code 2}, or {@code 3} with the nested SegWit lookup
-     */
-    @VisibleForTesting
-    int getLookupsPerCandidate() {
-        return consumerJava.enableP2shP2wpkh ? 3 : 2;
     }
 
     /**
@@ -737,7 +726,6 @@ public class ConsumerJava implements Consumer {
                                     rate,
                                     generatedNow,
                                     generatedRate,
-                                    getLookupsPerCandidate(),
                                     rateWindowSeconds,
                                     checkedKeysSumOfTimeToCheckContains.get(),
                                     runtimeStatistics.generatedKeysByProducerSnapshot(),
@@ -880,8 +868,8 @@ public class ConsumerJava implements Consumer {
             boolean containsAddressCompressed = containsAddress(threadLocalReuseableByteBuffer, hash160Compressed);
 
             // The third hash: a nested SegWit (3…) address carries the hash of a redeem script, not of the key.
-            boolean containsAddressP2shP2wpkh = consumerJava.enableP2shP2wpkh
-                    && containsAddress(threadLocalReuseableByteBuffer, publicKeyBytes.getP2shP2wpkhScriptHash());
+            byte[] p2shP2wpkhScriptHash = publicKeyBytes.getP2shP2wpkhScriptHash();
+            boolean containsAddressP2shP2wpkh = containsAddress(threadLocalReuseableByteBuffer, p2shP2wpkhScriptHash);
 
             if (consumerJava.runtimePublicKeyCalculationCheck) {
                 publicKeyBytes.runtimePublicKeyCalculationCheck();
@@ -912,7 +900,6 @@ public class ConsumerJava implements Consumer {
             if (containsAddressP2shP2wpkh) {
                 // immediately log the secret
                 safeLog(publicKeyBytes, hash160Uncompressed, hash160Compressed);
-                byte[] p2shP2wpkhScriptHash = publicKeyBytes.getP2shP2wpkhScriptHash();
                 LOGGER.info(HIT_SAFE_PREFIX + "p2shP2wpkhScriptHash: " + Hex.encodeHexString(p2shP2wpkhScriptHash));
                 hits.incrementAndGet();
                 ECKey ecKeyCompressed = ECKey.fromPrivateAndPrecalculatedPublic(

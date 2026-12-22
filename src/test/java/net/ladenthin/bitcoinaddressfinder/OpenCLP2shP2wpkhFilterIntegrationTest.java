@@ -8,7 +8,6 @@ import static org.hamcrest.Matchers.equalTo;
 import static org.hamcrest.Matchers.greaterThan;
 import static org.hamcrest.Matchers.hasItem;
 import static org.hamcrest.Matchers.is;
-import static org.hamcrest.Matchers.lessThan;
 
 import java.math.BigInteger;
 import java.nio.ByteBuffer;
@@ -41,8 +40,7 @@ import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.EnumSource;
 
 /**
- * Runs the real production kernel with {@link CProducerOpenCL#checkP2shP2wpkh} and checks the nested SegWit
- * (P2SH-P2WPKH, {@code 3…}) script hash it computes.
+ * Runs the real production kernel and checks the nested SegWit (P2SH-P2WPKH, {@code 3…}) script hash it computes.
  *
  * <p>Two things are checked against the CPU. The hit set, exactly as
  * {@link OpenCLFilterHitSetIntegrationTest} checks it: in compact mode the kernel must flag precisely the
@@ -70,7 +68,7 @@ public class OpenCLP2shP2wpkhFilterIntegrationTest {
 
     @ParameterizedTest(name = "[{index}] {0} keysPerWorkItem={1}")
     @CsvSource({"FUSE_8, 1", "FUSE_16, 1", "FUSE_8, 8", "FUSE_16, 8"})
-    public void everySecondCandidatesScriptHashInserted_checkOn_kernelHitSetMatchesCpuExactly(
+    public void everySecondCandidatesScriptHashInserted_kernelHitSetMatchesCpuExactly(
             GpuFilterType filterType, int keysPerWorkItem) throws Exception {
         int bits = assumeDeviceAndGetGridBits();
         PublicKeyBytes[] candidates = deriveCandidates(SECRET_BASE, bits);
@@ -80,7 +78,7 @@ public class OpenCLP2shP2wpkhFilterIntegrationTest {
         }
 
         // act
-        Run run = runKernel(filterType, keysPerWorkItem, true, false, SECRET_BASE, bits, candidates, filterEntries);
+        Run run = runKernel(filterType, keysPerWorkItem, false, SECRET_BASE, bits, candidates, filterEntries);
 
         // assert — the setup must discriminate, otherwise set equality proves nothing
         assertThat(
@@ -93,7 +91,7 @@ public class OpenCLP2shP2wpkhFilterIntegrationTest {
 
     @ParameterizedTest(name = "[{index}] keysPerWorkItem={0}")
     @CsvSource({"1", "8"})
-    public void fullTransfer_checkOn_kernelWritesTheScriptHashOfEveryKey(int keysPerWorkItem) throws Exception {
+    public void fullTransfer_kernelWritesTheScriptHashOfEveryKey(int keysPerWorkItem) throws Exception {
         int bits = assumeDeviceAndGetGridBits();
         PublicKeyBytes[] candidates = deriveCandidates(SECRET_BASE, bits);
 
@@ -101,7 +99,6 @@ public class OpenCLP2shP2wpkhFilterIntegrationTest {
         Run run = runKernel(
                 GpuFilterType.FUSE_16,
                 keysPerWorkItem,
-                true,
                 true,
                 SECRET_BASE,
                 bits,
@@ -115,27 +112,8 @@ public class OpenCLP2shP2wpkhFilterIntegrationTest {
 
     @ParameterizedTest
     @EnumSource(GpuFilterType.class)
-    public void everySecondCandidatesScriptHashInserted_checkOff_kernelIgnoresTheScriptHashes(GpuFilterType filterType)
+    public void bip49ReferenceAddressInFilter_kernelTransfersTheKeyWithTheReferenceScriptHash(GpuFilterType filterType)
             throws Exception {
-        int bits = assumeDeviceAndGetGridBits();
-        PublicKeyBytes[] candidates = deriveCandidates(SECRET_BASE, bits);
-        List<byte[]> filterEntries = new ArrayList<>();
-        for (int i = 0; i < candidates.length; i += 2) {
-            filterEntries.add(candidates[i].getP2shP2wpkhScriptHash());
-        }
-
-        // act — the default kernel, built without the third hash
-        Run run = runKernel(filterType, 1, false, false, SECRET_BASE, bits, candidates, filterEntries);
-
-        // assert — only false positives of the two key hashes remain
-        assertThat("only false positives may be flagged", run.expected.size(), is(lessThan(candidates.length / 4)));
-        assertThat("kernel hit set must equal the CPU filter's answer for " + filterType, run.actual, is(run.expected));
-    }
-
-    @ParameterizedTest
-    @EnumSource(GpuFilterType.class)
-    public void bip49ReferenceAddressInFilter_checkOn_kernelTransfersTheKeyWithTheReferenceScriptHash(
-            GpuFilterType filterType) throws Exception {
         int bits = assumeDeviceAndGetGridBits();
         BigInteger base = BIP49_REFERENCE_PRIVATE_KEY.shiftRight(bits).shiftLeft(bits);
         PublicKeyBytes[] candidates = deriveCandidates(base, bits);
@@ -144,7 +122,7 @@ public class OpenCLP2shP2wpkhFilterIntegrationTest {
                 .getHash();
 
         // act
-        Run run = runKernel(filterType, 1, true, false, base, bits, candidates, List.of(referenceScriptHash));
+        Run run = runKernel(filterType, 1, false, base, bits, candidates, List.of(referenceScriptHash));
 
         // assert — the key passed the GPU filter, its slot holds the reference script hash, and the consumer
         // gets exactly that value
@@ -170,9 +148,9 @@ public class OpenCLP2shP2wpkhFilterIntegrationTest {
     @EnumSource(
             value = KernelProfileStage.class,
             names = {"ONE_HASH160", "NO_HASH160"})
-    public void profileStageWithSkippedChains_checkOn_skipsTheThirdChainToo(KernelProfileStage stage) throws Exception {
+    public void profileStageWithSkippedChains_skipsTheThirdChainToo(KernelProfileStage stage) throws Exception {
         int bits = assumeDeviceAndGetGridBits();
-        CProducerOpenCL cfg = producerConfig(bits, GpuFilterType.FUSE_16, 8, true, true);
+        CProducerOpenCL cfg = producerConfig(bits, GpuFilterType.FUSE_16, 8, true);
         cfg.kernelProfileStage = stage;
 
         try (OpenCLContext context = new OpenCLContext(cfg, bitHelper)) {
@@ -268,18 +246,13 @@ public class OpenCLP2shP2wpkhFilterIntegrationTest {
     }
 
     private CProducerOpenCL producerConfig(
-            int batchSizeInBits,
-            GpuFilterType filterType,
-            int keysPerWorkItem,
-            boolean checkP2shP2wpkh,
-            boolean transferAll) {
+            int batchSizeInBits, GpuFilterType filterType, int keysPerWorkItem, boolean transferAll) {
         CProducerOpenCL cfg = new CProducerOpenCL();
         cfg.batchSizeInBits = batchSizeInBits;
         cfg.keysPerWorkItem = keysPerWorkItem;
         cfg.enableGpuFilter = true;
         cfg.transferAll = transferAll;
         cfg.gpuFilterType = filterType;
-        cfg.checkP2shP2wpkh = checkP2shP2wpkh;
         return cfg;
     }
 
@@ -289,7 +262,6 @@ public class OpenCLP2shP2wpkhFilterIntegrationTest {
     private Run runKernel(
             GpuFilterType filterType,
             int keysPerWorkItem,
-            boolean checkP2shP2wpkh,
             boolean transferAll,
             BigInteger base,
             int bits,
@@ -298,14 +270,14 @@ public class OpenCLP2shP2wpkhFilterIntegrationTest {
             throws Exception {
         AddressIterable source = iterableOf(filterEntries);
         Set<BigInteger> expected = new LinkedHashSet<>();
-        OpenCLContext context = new OpenCLContext(
-                producerConfig(bits, filterType, keysPerWorkItem, checkP2shP2wpkh, transferAll), bitHelper);
+        OpenCLContext context =
+                new OpenCLContext(producerConfig(bits, filterType, keysPerWorkItem, transferAll), bitHelper);
         try {
             context.init();
             switch (filterType) {
                 case FUSE_8 -> {
                     BinaryFuse8AddressPresence filter = BinaryFuse8AddressPresence.populateFrom(source);
-                    predict(filter::containsAddress, checkP2shP2wpkh, candidates, expected);
+                    predict(filter::containsAddress, candidates, expected);
                     BinaryFuse8GpuFilterData d = filter.toGpuFilterData();
                     context.uploadGpuFilter(
                             d.fingerprints(),
@@ -317,7 +289,7 @@ public class OpenCLP2shP2wpkhFilterIntegrationTest {
                 }
                 case FUSE_16 -> {
                     BinaryFuse16AddressPresence filter = BinaryFuse16AddressPresence.populateFrom(source);
-                    predict(filter::containsAddress, checkP2shP2wpkh, candidates, expected);
+                    predict(filter::containsAddress, candidates, expected);
                     BinaryFuse16GpuFilterData d = filter.toGpuFilterData();
                     context.uploadGpuFilter16(
                             d.fingerprints(),
@@ -347,16 +319,12 @@ public class OpenCLP2shP2wpkhFilterIntegrationTest {
         }
     }
 
-    /** The kernel flags a candidate when any hash it computes passes: two, or three with the check. */
-    private static void predict(
-            Predicate<ByteBuffer> filter,
-            boolean checkP2shP2wpkh,
-            PublicKeyBytes[] candidates,
-            Set<BigInteger> expected) {
+    /** The kernel flags a candidate when any of its three hashes passes. */
+    private static void predict(Predicate<ByteBuffer> filter, PublicKeyBytes[] candidates, Set<BigInteger> expected) {
         for (PublicKeyBytes candidate : candidates) {
             boolean flagged = filter.test(ByteBuffer.wrap(candidate.getUncompressedKeyHash()))
                     || filter.test(ByteBuffer.wrap(candidate.getCompressedKeyHash()))
-                    || (checkP2shP2wpkh && filter.test(ByteBuffer.wrap(candidate.getP2shP2wpkhScriptHash())));
+                    || filter.test(ByteBuffer.wrap(candidate.getP2shP2wpkhScriptHash()));
             if (flagged) {
                 expected.add(candidate.getSecretKey());
             }

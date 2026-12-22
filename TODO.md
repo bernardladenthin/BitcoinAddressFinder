@@ -63,18 +63,19 @@ it is done, as for every other item in this file.
   result -- so a halt mid-drain only cuts the tuner's own cleanup short. Give `TuneConfiguration` the same
   budget if its cleanup ever matters (a `Finder.shutdownBudgetSeconds`-like reading of its consumer).
 
-### Nested SegWit (`consumerJava.enableP2shP2wpkh`): measure what the third hash costs
+### Nested SegWit: measure on a GPU what the third hash and the 128-byte entry cost
 
 Raised by [discussion #433](https://github.com/bernardladenthin/BitcoinAddressFinder/discussions/433).
 The lookup of `3…` addresses (P2SH-P2WPKH) is implemented on the CPU and in the OpenCL kernel: the
 kernel computes the script hash, probes the GPU filter with it in compact mode and transfers it in a
 slot of its own, so the output entry grew from 108 to 128 bytes and the largest grid from
-`batchSizeInBits` 24 to 23. Not measured yet:
-- **CPU:** keys/s with and without the setting (one SHA-256 over 22 bytes, one RIPEMD-160 and a third
-  lookup per key).
-- **GPU compact mode:** kernel rate with and without `-D CHECK_P2SH_P2WPKH` (a third hash chain and
-  filter probe per key), and the survivor rate (three probes raise the false positives by half).
-- **GPU full-transfer mode:** the kernel rate with the third chain, and the host's third lookup per key.
+`batchSizeInBits` 24 to 23. It always runs, there is no setting for it. Measured so far on a CPU only: 23 % more
+kernel time on pocl, no measurable cost for a CPU producer. Not measured yet:
+- **GPU compact mode:** keys/s against the last version without the third hash. Derived from the stage attribution
+  (RTX 3070 Laptop): about 19 % more kernel time. The README's throughput table still shows two-hash figures.
+- **Stage attribution:** `docs/performance.md` splits a two-chain kernel; repeat it with three.
+- **The alignment of the output entries** (the header takes 128 bytes, so an entry lies in one 128-byte cache
+  line instead of two): whether a GPU writes them faster, above all in full-transfer mode.
 - **The 128-byte entry itself:** +18.5 % readback per entry in full-transfer mode, and the best grid on
   the cards of the README's tuner table now that `batchSizeInBits = 24` (their measured winner) is gone.
   With the 108-byte entry the best arm at 23 was 2-3 % (RTX 3070 Laptop, RTX 500 Ada) and 7-8 % (RX 7900 XTX,

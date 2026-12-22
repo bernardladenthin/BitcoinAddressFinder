@@ -245,8 +245,7 @@ public class TuneConfiguration implements Runnable, Interruptable {
      * @param keysPerWorkItem          the swept inner-loop count; inert for CPU producers
      * @param candidatesPerSecond      candidate keys per second through the full pipeline (measured)
      * @param addressesCheckedPerSecond address lookups per second reaching the consumer (measured);
-     *                                 two per candidate at full transfer (three with {@code
-     *                                 enableP2shP2wpkh}), far fewer in compact mode
+     *                                 three per candidate at full transfer, far fewer in compact mode
      * @param elapsedSeconds           the actual measurement window, which may be short if interrupted
      * @param failure                  a short description when the arm did not run, otherwise {@code null}
      */
@@ -386,13 +385,6 @@ public class TuneConfiguration implements Runnable, Interruptable {
         measuredVerificationCostMicros = measureVerificationCostMicros(cConsumerJava);
 
         List<CProducer> templates = resolveTemplates(cFinder);
-        // The arms are built here, not through Finder.configureProducer, so the kernel gets the consumer's
-        // nested SegWit setting from here: an arm without the third hash would not be the kernel the run uses.
-        for (CProducer template : templates) {
-            if (template instanceof CProducerOpenCL cProducerOpenCL) {
-                cProducerOpenCL.checkP2shP2wpkh = cConsumerJava.enableP2shP2wpkh;
-            }
-        }
         RuntimeStatistics runtimeStatistics = new RuntimeStatistics();
         KeyUtility keyUtility = keyUtility();
         BitHelper bitHelper = new BitHelper();

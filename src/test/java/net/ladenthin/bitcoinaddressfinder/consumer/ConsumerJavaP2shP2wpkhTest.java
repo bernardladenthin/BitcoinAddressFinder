@@ -37,6 +37,7 @@ import net.ladenthin.bitcoinaddressfinder.core.ResultListener;
 import net.ladenthin.bitcoinaddressfinder.keyproducer.BIP39KeyProducer;
 import net.ladenthin.bitcoinaddressfinder.model.PublicKeyBytes;
 import net.ladenthin.bitcoinaddressfinder.persistence.PersistenceUtils;
+import net.ladenthin.bitcoinaddressfinder.statistics.Statistics;
 import net.ladenthin.bitcoinaddressfinder.util.ByteBufferUtility;
 import net.ladenthin.bitcoinaddressfinder.util.KeyUtility;
 import net.ladenthin.bitcoinaddressfinder.util.NetworkParameterFactory;
@@ -49,8 +50,8 @@ import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
 
 /**
- * Tests that a nested SegWit address (P2SH-P2WPKH, {@code 3…}) of a BIP49 wallet is found when
- * {@link CConsumerJava#enableP2shP2wpkh} is on, and only then.
+ * Tests that a nested SegWit address (P2SH-P2WPKH, {@code 3…}) of a BIP49 wallet is found, with the default
+ * configuration, next to the {@code 1…} and {@code bc1q…} addresses.
  *
  * <p>Every case runs the production path end to end: the address goes through the address-file import
  * into an LMDB, and the key is derived by the project's own {@link BIP39KeyProducer}. The reference
@@ -114,16 +115,15 @@ class ConsumerJavaP2shP2wpkhTest {
                 Arguments.of(BIP84_PATH, BIP84_ADDRESS));
     }
 
-    // <editor-fold defaultstate="collapsed" desc="enableP2shP2wpkh">
+    // <editor-fold defaultstate="collapsed" desc="first receive address of each wallet standard">
     @ParameterizedTest
     @MethodSource("firstReceiveAddressOfEachWalletStandard")
-    void consumeOneCycle_firstReceiveAddressAndItsKeyP2shP2wpkhEnabled_isOneHit(String path, String address)
-            throws Exception {
+    void consumeOneCycle_firstReceiveAddressAndItsKey_isOneHit(String path, String address) throws Exception {
         new LMDBPlatformAssume().assumeLMDBExecution();
 
         // arrange
         File lmdb = importAddresses(address);
-        ConsumerJava consumerJava = createConsumer(lmdb, true, new RecordingResultListener());
+        ConsumerJava consumerJava = createConsumer(lmdb, new RecordingResultListener());
         try {
             // act
             consumeKeyAt(consumerJava, path);
@@ -136,32 +136,13 @@ class ConsumerJavaP2shP2wpkhTest {
     }
 
     @Test
-    void consumeOneCycle_bip49AddressAndItsKeyP2shP2wpkhDisabled_isNoHit() throws Exception {
-        new LMDBPlatformAssume().assumeLMDBExecution();
-
-        // arrange — the default configuration
-        File lmdb = importAddresses(BIP49_ADDRESS);
-        ConsumerJava consumerJava =
-                createConsumer(lmdb, new CConsumerJava().enableP2shP2wpkh, new RecordingResultListener());
-        try {
-            // act
-            consumeKeyAt(consumerJava, BIP49_PATH);
-
-            // assert
-            assertThat(consumerJava.hits.get(), is(equalTo(0L)));
-        } finally {
-            consumerJava.interrupt();
-        }
-    }
-
-    @Test
-    void consumeOneCycle_bip49AddressAndItsKeyP2shP2wpkhEnabled_reportsTheNestedSegwitAddress() throws Exception {
+    void consumeOneCycle_bip49AddressAndItsKey_reportsTheNestedSegwitAddress() throws Exception {
         new LMDBPlatformAssume().assumeLMDBExecution();
 
         // arrange
         File lmdb = importAddresses(BIP49_ADDRESS);
         RecordingResultListener listener = new RecordingResultListener();
-        ConsumerJava consumerJava = createConsumer(lmdb, true, listener);
+        ConsumerJava consumerJava = createConsumer(lmdb, listener);
         try {
             // act
             BigInteger privateKey = consumeKeyAt(consumerJava, BIP49_PATH);
@@ -182,13 +163,12 @@ class ConsumerJavaP2shP2wpkhTest {
     }
 
     @Test
-    void consumeOneCycle_bip49AddressAndItsKeyP2shP2wpkhEnabled_logsTheHitWithTheNestedSegwitAddress()
-            throws Exception {
+    void consumeOneCycle_bip49AddressAndItsKey_logsTheHitWithTheNestedSegwitAddress() throws Exception {
         new LMDBPlatformAssume().assumeLMDBExecution();
 
         // arrange
         File lmdb = importAddresses(BIP49_ADDRESS);
-        ConsumerJava consumerJava = createConsumer(lmdb, true, new RecordingResultListener());
+        ConsumerJava consumerJava = createConsumer(lmdb, new RecordingResultListener());
         try (LogCaptor logCaptor = LogCaptor.forClass(ConsumerJava.class)) {
             // act
             consumeKeyAt(consumerJava, BIP49_PATH);
@@ -202,13 +182,13 @@ class ConsumerJavaP2shP2wpkhTest {
     }
 
     @Test
-    void consumeOneCycle_allThreeAddressesP2shP2wpkhEnabled_eachKeyHitsOnlyItsOwnAddress() throws Exception {
+    void consumeOneCycle_allThreeAddresses_eachKeyHitsOnlyItsOwnAddress() throws Exception {
         new LMDBPlatformAssume().assumeLMDBExecution();
 
         // arrange — all three addresses in one database, the BIP49 key alone
         File lmdb = importAddresses(BIP44_ADDRESS, BIP49_ADDRESS, BIP84_ADDRESS);
         RecordingResultListener listener = new RecordingResultListener();
-        ConsumerJava consumerJava = createConsumer(lmdb, true, listener);
+        ConsumerJava consumerJava = createConsumer(lmdb, listener);
         try {
             // act
             consumeKeyAt(consumerJava, BIP49_PATH);
@@ -227,38 +207,19 @@ class ConsumerJavaP2shP2wpkhTest {
 
     // <editor-fold defaultstate="collapsed" desc="getCheckedKeys">
     @Test
-    void getCheckedKeys_p2shP2wpkhEnabled_countsThreeLookupsPerKey() throws Exception {
+    void getCheckedKeys_oneKey_countsThreeLookupsPerKey() throws Exception {
         new LMDBPlatformAssume().assumeLMDBExecution();
 
         // arrange
         File lmdb = importAddresses(BIP44_ADDRESS);
-        ConsumerJava consumerJava = createConsumer(lmdb, true, new RecordingResultListener());
+        ConsumerJava consumerJava = createConsumer(lmdb, new RecordingResultListener());
         try {
             // act
             consumeKeyAt(consumerJava, BIP49_PATH);
 
-            // assert — and the statistics line reckons its pre-filter share with the same number
+            // assert — the statistics line reckons its pre-filter share with the same number
+            assertThat(consumerJava.getCheckedKeys(), is(equalTo((long) Statistics.LOOKUPS_PER_CANDIDATE)));
             assertThat(consumerJava.getCheckedKeys(), is(equalTo(3L)));
-            assertThat(consumerJava.getLookupsPerCandidate(), is(equalTo(3)));
-        } finally {
-            consumerJava.interrupt();
-        }
-    }
-
-    @Test
-    void getCheckedKeys_p2shP2wpkhDisabled_countsTwoLookupsPerKey() throws Exception {
-        new LMDBPlatformAssume().assumeLMDBExecution();
-
-        // arrange
-        File lmdb = importAddresses(BIP44_ADDRESS);
-        ConsumerJava consumerJava = createConsumer(lmdb, false, new RecordingResultListener());
-        try {
-            // act
-            consumeKeyAt(consumerJava, BIP49_PATH);
-
-            // assert
-            assertThat(consumerJava.getCheckedKeys(), is(equalTo(2L)));
-            assertThat(consumerJava.getLookupsPerCandidate(), is(equalTo(2)));
         } finally {
             consumerJava.interrupt();
         }
@@ -286,12 +247,10 @@ class ConsumerJavaP2shP2wpkhTest {
         return lmdbFolder;
     }
 
-    private ConsumerJava createConsumer(File lmdbFolder, boolean enableP2shP2wpkh, ResultListener listener)
-            throws Exception {
+    private ConsumerJava createConsumer(File lmdbFolder, ResultListener listener) throws Exception {
         CConsumerJava cConsumerJava = new CConsumerJava();
         cConsumerJava.lmdbConfigurationReadOnly = new CLMDBConfigurationReadOnly();
         cConsumerJava.lmdbConfigurationReadOnly.lmdbDirectory = lmdbFolder.getAbsolutePath();
-        cConsumerJava.enableP2shP2wpkh = enableP2shP2wpkh;
         ConsumerJava consumerJava = new ConsumerJava(cConsumerJava, keyUtility, persistenceUtils, List.of(listener));
         consumerJava.initLMDB();
         return consumerJava;

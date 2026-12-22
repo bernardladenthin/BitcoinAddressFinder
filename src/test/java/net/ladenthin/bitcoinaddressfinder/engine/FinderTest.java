@@ -1612,48 +1612,4 @@ public class FinderTest {
         assertThat(producer.transferAll, is(false));
     }
     // </editor-fold>
-
-    // <editor-fold defaultstate="collapsed" desc="P2SH-P2WPKH reaches the OpenCL kernel">
-    @Test
-    public void applyP2shP2wpkhToOpenClProducers_p2shP2wpkhEnabled_setsTheCheckAndKeepsCompactMode() {
-        // arrange
-        CFinder cFinder = new CFinder();
-        CConsumerJava cConsumerJava = new CConsumerJava();
-        cConsumerJava.enableP2shP2wpkh = true;
-        cFinder.consumerJava = cConsumerJava;
-        CProducerOpenCL compact = new CProducerOpenCL();
-        compact.enableGpuFilter = true;
-        CProducerOpenCL fullTransfer = new CProducerOpenCL();
-        fullTransfer.transferAll = true;
-        cFinder.producerOpenCL = List.of(compact, fullTransfer);
-        Finder finder = new Finder(cFinder);
-
-        // act
-        finder.applyP2shP2wpkhToOpenClProducers();
-
-        // assert — the kernel computes the third hash itself, so the GPU filter stays in use
-        assertThat(compact.checkP2shP2wpkh, is(true));
-        assertThat(compact.transferAll, is(false));
-        assertThat(fullTransfer.checkP2shP2wpkh, is(true));
-    }
-
-    @Test
-    public void applyP2shP2wpkhToOpenClProducers_p2shP2wpkhDisabled_turnsTheCheckOff() {
-        // arrange
-        CFinder cFinder = new CFinder();
-        CConsumerJava cConsumerJava = new CConsumerJava();
-        cConsumerJava.enableP2shP2wpkh = false;
-        cFinder.consumerJava = cConsumerJava;
-        CProducerOpenCL producer = new CProducerOpenCL();
-        producer.checkP2shP2wpkh = true;
-        cFinder.producerOpenCL = List.of(producer);
-        Finder finder = new Finder(cFinder);
-
-        // act
-        finder.applyP2shP2wpkhToOpenClProducers();
-
-        // assert — the consumer decides; a producer must not let keys through that nobody checks
-        assertThat(producer.checkP2shP2wpkh, is(false));
-    }
-    // </editor-fold>
 }
