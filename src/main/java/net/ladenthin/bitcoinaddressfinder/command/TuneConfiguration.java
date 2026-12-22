@@ -385,6 +385,13 @@ public class TuneConfiguration implements Runnable, Interruptable {
         measuredVerificationCostMicros = measureVerificationCostMicros(cConsumerJava);
 
         List<CProducer> templates = resolveTemplates(cFinder);
+        // The arms are built here, not through Finder.configureProducer, so the kernel gets the consumer's
+        // nested SegWit setting from here: an arm without the third hash would not be the kernel the run uses.
+        for (CProducer template : templates) {
+            if (template instanceof CProducerOpenCL cProducerOpenCL) {
+                cProducerOpenCL.checkP2shP2wpkh = cConsumerJava.enableP2shP2wpkh;
+            }
+        }
         RuntimeStatistics runtimeStatistics = new RuntimeStatistics();
         KeyUtility keyUtility = keyUtility();
         BitHelper bitHelper = new BitHelper();
@@ -828,8 +835,8 @@ public class TuneConfiguration implements Runnable, Interruptable {
         } catch (Exception | OutOfMemoryError e) {
             // A grid that is too large for the device is an expected outcome, not a fatal one: the
             // sweep deliberately probes high batchSizeInBits values up to the framework cap
-            // BIT_COUNT_FOR_MAX_CHUNKS_ARRAY (24), whose output buffer scales as 2^bits (~1.8 GB at
-            // 24) and can exceed what a smaller card allocates. Such an arm must be recorded as
+            // BIT_COUNT_FOR_MAX_CHUNKS_ARRAY (23), whose output buffer scales as 2^bits (~1.07 GB at
+            // 23) and can exceed what a smaller card allocates. Such an arm must be recorded as
             // unusable and the sweep must continue to the next candidate.
             //
             // The device rejection surfaces as an OpenClCallFailedException — a RuntimeException carrying a
@@ -1634,7 +1641,7 @@ public class TuneConfiguration implements Runnable, Interruptable {
      * <h2>Edge of the list versus edge of the possible</h2>
      * Only the first is worth continuing past, and conflating them is what would make this useless.
      * {@code batchSizeInBits} tops out at {@link OpenClKernelConstants#BIT_COUNT_FOR_MAX_CHUNKS_ARRAY}
-     * (24), which the shipped candidate list already reaches, so a winner there is at the maximum
+     * (23), which the shipped candidate list already reaches, so a winner there is at the maximum
      * the framework supports rather than at a truncation — extending would only produce a rejected
      * arm, and flagging it would fire on most default runs until nobody read it any more.
      * {@code keysPerWorkItem} has its own hard bound: {@code OpenClTask} rejects a value above

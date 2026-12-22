@@ -98,13 +98,15 @@ k_local[0] = 0x929f72dc;
 #define CHUNK_SIZE_01_NUM_WORDS_BIG_ENDIAN_Y                         ONE_COORDINATE_NUM_WORDS
 #define CHUNK_SIZE_10_NUM_WORDS_RIPEMD160_UNCOMPRESSED               RIPEMD160_HASH_NUM_WORDS
 #define CHUNK_SIZE_11_NUM_WORDS_RIPEMD160_COMPRESSED                 RIPEMD160_HASH_NUM_WORDS
+#define CHUNK_SIZE_12_NUM_WORDS_RIPEMD160_P2SH_P2WPKH                RIPEMD160_HASH_NUM_WORDS
 
 // ==== Offsets Within a Chunk ====
 #define CHUNK_OFFSET_00_NUM_WORDS_BIG_ENDIAN_X                       0
 #define CHUNK_OFFSET_01_NUM_WORDS_BIG_ENDIAN_Y                       (CHUNK_OFFSET_00_NUM_WORDS_BIG_ENDIAN_X           + CHUNK_SIZE_00_NUM_WORDS_BIG_ENDIAN_X)
 #define CHUNK_OFFSET_10_NUM_WORDS_RIPEMD160_UNCOMPRESSED             (CHUNK_OFFSET_01_NUM_WORDS_BIG_ENDIAN_Y           + CHUNK_SIZE_01_NUM_WORDS_BIG_ENDIAN_Y)
 #define CHUNK_OFFSET_11_NUM_WORDS_RIPEMD160_COMPRESSED               (CHUNK_OFFSET_10_NUM_WORDS_RIPEMD160_UNCOMPRESSED + CHUNK_SIZE_10_NUM_WORDS_RIPEMD160_UNCOMPRESSED)
-#define CHUNK_OFFSET_99_NUM_WORDS_END_OF_CHUNK                       (CHUNK_OFFSET_11_NUM_WORDS_RIPEMD160_COMPRESSED   + CHUNK_SIZE_11_NUM_WORDS_RIPEMD160_COMPRESSED)
+#define CHUNK_OFFSET_12_NUM_WORDS_RIPEMD160_P2SH_P2WPKH              (CHUNK_OFFSET_11_NUM_WORDS_RIPEMD160_COMPRESSED   + CHUNK_SIZE_11_NUM_WORDS_RIPEMD160_COMPRESSED)
+#define CHUNK_OFFSET_99_NUM_WORDS_END_OF_CHUNK                       (CHUNK_OFFSET_12_NUM_WORDS_RIPEMD160_P2SH_P2WPKH  + CHUNK_SIZE_12_NUM_WORDS_RIPEMD160_P2SH_P2WPKH)
 
 // ==== Total Chunk Size ====
 #define CHUNK_SIZE_NUM_WORDS                                         CHUNK_OFFSET_99_NUM_WORDS_END_OF_CHUNK
@@ -122,7 +124,10 @@ k_local[0] = 0x929f72dc;
 #define OUTPUT_ENTRY_OFFSET_Y                                        (OUTPUT_ENTRY_OFFSET_X + CHUNK_SIZE_00_NUM_WORDS_BIG_ENDIAN_X)
 #define OUTPUT_ENTRY_OFFSET_RIPEMD160_UNCOMPRESSED                   (OUTPUT_ENTRY_OFFSET_Y + CHUNK_SIZE_01_NUM_WORDS_BIG_ENDIAN_Y)
 #define OUTPUT_ENTRY_OFFSET_RIPEMD160_COMPRESSED                     (OUTPUT_ENTRY_OFFSET_RIPEMD160_UNCOMPRESSED + CHUNK_SIZE_10_NUM_WORDS_RIPEMD160_UNCOMPRESSED)
-#define OUTPUT_ENTRY_NUM_WORDS                                       (OUTPUT_ENTRY_OFFSET_RIPEMD160_COMPRESSED + CHUNK_SIZE_11_NUM_WORDS_RIPEMD160_COMPRESSED)
+// The nested SegWit (P2SH-P2WPKH) script hash; written only by a kernel built with CHECK_P2SH_P2WPKH, but part
+// of every entry so there is one stride (32 words = 128 bytes).
+#define OUTPUT_ENTRY_OFFSET_RIPEMD160_P2SH_P2WPKH                    (OUTPUT_ENTRY_OFFSET_RIPEMD160_COMPRESSED + CHUNK_SIZE_11_NUM_WORDS_RIPEMD160_COMPRESSED)
+#define OUTPUT_ENTRY_NUM_WORDS                                       (OUTPUT_ENTRY_OFFSET_RIPEMD160_P2SH_P2WPKH + CHUNK_SIZE_12_NUM_WORDS_RIPEMD160_P2SH_P2WPKH)
 // ==== END: SYNCHRONIZED WITH JAVA CONSTANTS ====
 
 /**
@@ -1342,6 +1347,16 @@ __kernel void generateKeysKernel_grid(
             #endif // PROFILE_SKIP_SECOND_HASH160
             #endif // PROFILE_SKIP_HASH160
 
+            #ifdef CHECK_P2SH_P2WPKH
+            // === Hash the nested SegWit (P2SH-P2WPKH) redeem script ===
+            // OP_0 OP_PUSHBYTES_20 <compressed hash160>: the hash a 3... address of a BIP49 wallet carries. Computed
+            // here for both modes: compact mode probes the filter with it, and both modes write it into the entry,
+            // so the host never hashes a GPU key itself. The compressed chain's scratch is free at this point.
+            u32 ripemd_p2sh_p2wpkh_h[RIPEMD160_HASH_NUM_WORDS];
+            p2sh_p2wpkh_script_hash160(
+                    ripemd_compressed_h, sha256_input_compressed, ripemd160_input_compressed, ripemd_p2sh_p2wpkh_h);
+            #endif
+
             // === Decide whether and where to emit this entry ===
             // Full-transfer mode: every work-item emits, densely at slot loop_index.
             // Compact mode: emit only if the uncompressed OR compressed hash160 (or, with
@@ -1356,13 +1371,6 @@ __kernel void generateKeysKernel_grid(
                 ulong key_uncompressed = fuse8_key_from_ripemd(ripemd_uncompressed_h);
                 ulong key_compressed   = fuse8_key_from_ripemd(ripemd_compressed_h);
                 #ifdef CHECK_P2SH_P2WPKH
-                // The third hash decides only whether the key passes. It is not written to the entry: it is a
-                // function of the compressed hash160 the entry carries, so the host derives it from there and
-                // the entry keeps its size (a fourth hash slot would cost 20 bytes per entry and lower
-                // BIT_COUNT_FOR_MAX_CHUNKS_ARRAY). The compressed chain's scratch is free here.
-                u32 ripemd_p2sh_p2wpkh_h[RIPEMD160_HASH_NUM_WORDS];
-                p2sh_p2wpkh_script_hash160(
-                        ripemd_compressed_h, sha256_input_compressed, ripemd160_input_compressed, ripemd_p2sh_p2wpkh_h);
                 ulong key_p2sh_p2wpkh = fuse8_key_from_ripemd(ripemd_p2sh_p2wpkh_h);
                 #endif
                 // filter_type is a kernel uniform: identical for every work-item, so this branch
@@ -1407,6 +1415,9 @@ __kernel void generateKeysKernel_grid(
                 copy_private_u32_array_global_u32(&r[r_offset + OUTPUT_ENTRY_OFFSET_Y],      y_bigEndian_local, CHUNK_SIZE_01_NUM_WORDS_BIG_ENDIAN_Y);
                 copy_private_u32_array_global_u32(&r[r_offset + OUTPUT_ENTRY_OFFSET_RIPEMD160_UNCOMPRESSED], ripemd_uncompressed_h, RIPEMD160_HASH_NUM_WORDS);
                 copy_private_u32_array_global_u32(&r[r_offset + OUTPUT_ENTRY_OFFSET_RIPEMD160_COMPRESSED], ripemd_compressed_h, RIPEMD160_HASH_NUM_WORDS);
+                #ifdef CHECK_P2SH_P2WPKH
+                copy_private_u32_array_global_u32(&r[r_offset + OUTPUT_ENTRY_OFFSET_RIPEMD160_P2SH_P2WPKH], ripemd_p2sh_p2wpkh_h, RIPEMD160_HASH_NUM_WORDS);
+                #endif
             }
         }
     }

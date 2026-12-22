@@ -13,13 +13,16 @@ import static org.hamcrest.Matchers.lessThan;
 import java.math.BigInteger;
 import java.nio.ByteBuffer;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.function.Predicate;
 import java.util.stream.Stream;
 import net.ladenthin.bitcoinaddressfinder.configuration.CProducerOpenCL;
 import net.ladenthin.bitcoinaddressfinder.configuration.GpuFilterType;
+import net.ladenthin.bitcoinaddressfinder.constants.OpenClKernelConstants;
 import net.ladenthin.bitcoinaddressfinder.model.PublicKeyBytes;
 import net.ladenthin.bitcoinaddressfinder.opencl.OpenCLContext;
 import net.ladenthin.bitcoinaddressfinder.opencl.OpenCLGridResult;
@@ -37,15 +40,15 @@ import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.EnumSource;
 
 /**
- * Runs the real production kernel in compact (GPU filter) mode with
- * {@link CProducerOpenCL#checkP2shP2wpkh} and checks that a key whose nested SegWit (P2SH-P2WPKH,
- * {@code 3…}) script hash is in the database passes the GPU filter.
+ * Runs the real production kernel with {@link CProducerOpenCL#checkP2shP2wpkh} and checks the nested SegWit
+ * (P2SH-P2WPKH, {@code 3…}) script hash it computes.
  *
- * <p>The kernel computes the third hash only to decide whether a key passes the filter; the entry it
- * transfers is unchanged ({@code [index][X][Y][hash160 uncompressed][hash160 compressed]}), and the
- * consumer derives the script hash from the transferred compressed hash. So the assertions are on the
- * hit set, exactly as {@link OpenCLFilterHitSetIntegrationTest} asserts it: the kernel must flag
- * precisely the candidates the CPU filter flags for the same three hashes, false positives included.
+ * <p>Two things are checked against the CPU. The hit set, exactly as
+ * {@link OpenCLFilterHitSetIntegrationTest} checks it: in compact mode the kernel must flag precisely the
+ * candidates the CPU filter flags for the same three hashes, false positives included. And the hash itself:
+ * the kernel writes it into the entry's own slot ({@code [index][X][Y][hash160 uncompressed][hash160
+ * compressed][hash160 P2SH-P2WPKH]}), and the raw bytes of that slot must equal the CPU's hash of the
+ * redeem script for every entry, in compact and in full-transfer mode.
  */
 public class OpenCLP2shP2wpkhFilterIntegrationTest {
 
@@ -76,7 +79,7 @@ public class OpenCLP2shP2wpkhFilterIntegrationTest {
         }
 
         // act
-        Run run = runKernel(filterType, keysPerWorkItem, true, SECRET_BASE, bits, candidates, filterEntries);
+        Run run = runKernel(filterType, keysPerWorkItem, true, false, SECRET_BASE, bits, candidates, filterEntries);
 
         // assert — the setup must discriminate, otherwise set equality proves nothing
         assertThat(
@@ -84,6 +87,29 @@ public class OpenCLP2shP2wpkhFilterIntegrationTest {
                 run.expected.size(),
                 is(greaterThan(candidates.length / 4)));
         assertThat("kernel hit set must equal the CPU filter's answer for " + filterType, run.actual, is(run.expected));
+        assertTheKernelWroteEveryScriptHash(run, SECRET_BASE);
+    }
+
+    @ParameterizedTest(name = "[{index}] keysPerWorkItem={0}")
+    @CsvSource({"1", "8"})
+    public void fullTransfer_checkOn_kernelWritesTheScriptHashOfEveryKey(int keysPerWorkItem) throws Exception {
+        int bits = assumeDeviceAndGetGridBits();
+        PublicKeyBytes[] candidates = deriveCandidates(SECRET_BASE, bits);
+
+        // act — no filter decides here; every key is transferred with its three hashes
+        Run run = runKernel(
+                GpuFilterType.FUSE_16,
+                keysPerWorkItem,
+                true,
+                true,
+                SECRET_BASE,
+                bits,
+                candidates,
+                List.of(new byte[OpenClKernelConstants.RIPEMD160_HASH_NUM_BYTES]));
+
+        // assert
+        assertThat(run.rawScriptHashHex.size(), is(equalTo(candidates.length)));
+        assertTheKernelWroteEveryScriptHash(run, SECRET_BASE);
     }
 
     @ParameterizedTest
@@ -98,7 +124,7 @@ public class OpenCLP2shP2wpkhFilterIntegrationTest {
         }
 
         // act — the default kernel, built without the third hash
-        Run run = runKernel(filterType, 1, false, SECRET_BASE, bits, candidates, filterEntries);
+        Run run = runKernel(filterType, 1, false, false, SECRET_BASE, bits, candidates, filterEntries);
 
         // assert — only false positives of the two key hashes remain
         assertThat("only false positives may be flagged", run.expected.size(), is(lessThan(candidates.length / 4)));
@@ -107,7 +133,7 @@ public class OpenCLP2shP2wpkhFilterIntegrationTest {
 
     @ParameterizedTest
     @EnumSource(GpuFilterType.class)
-    public void bip49ReferenceAddressInFilter_checkOn_kernelTransfersTheKeyWithItsCompressedHash(
+    public void bip49ReferenceAddressInFilter_checkOn_kernelTransfersTheKeyWithTheReferenceScriptHash(
             GpuFilterType filterType) throws Exception {
         int bits = assumeDeviceAndGetGridBits();
         BigInteger base = BIP49_REFERENCE_PRIVATE_KEY.shiftRight(bits).shiftLeft(bits);
@@ -117,11 +143,14 @@ public class OpenCLP2shP2wpkhFilterIntegrationTest {
                 .getHash();
 
         // act
-        Run run = runKernel(filterType, 1, true, base, bits, candidates, List.of(referenceScriptHash));
+        Run run = runKernel(filterType, 1, true, false, base, bits, candidates, List.of(referenceScriptHash));
 
-        // assert — the key passed the GPU filter, and the consumer gets the reference script hash from the
-        // compressed hash the kernel transferred
+        // assert — the key passed the GPU filter, its slot holds the reference script hash, and the consumer
+        // gets exactly that value
         assertThat(run.actual, hasItem(BIP49_REFERENCE_PRIVATE_KEY));
+        assertThat(
+                run.rawScriptHashHex.get(BIP49_REFERENCE_PRIVATE_KEY),
+                is(equalTo(Hex.encodeHexString(referenceScriptHash))));
         PublicKeyBytes transferred = run.transferred.stream()
                 .filter(key -> key.getSecretKey().equals(BIP49_REFERENCE_PRIVATE_KEY))
                 .findFirst()
@@ -131,8 +160,54 @@ public class OpenCLP2shP2wpkhFilterIntegrationTest {
                 is(equalTo(Hex.encodeHexString(referenceScriptHash))));
     }
 
-    /** The outcome of one kernel launch: the CPU's prediction and what the kernel transferred. */
-    private record Run(Set<BigInteger> expected, Set<BigInteger> actual, List<PublicKeyBytes> transferred) {}
+    /**
+     * The outcome of one kernel launch: the CPU's prediction, what the kernel transferred, and the raw bytes of
+     * every transferred entry's script hash slot, by its key.
+     */
+    private record Run(
+            Set<BigInteger> expected,
+            Set<BigInteger> actual,
+            List<PublicKeyBytes> transferred,
+            Map<BigInteger, String> rawScriptHashHex) {}
+
+    /** Every slot the kernel wrote holds the CPU's script hash of that entry's key. */
+    private static void assertTheKernelWroteEveryScriptHash(Run run, BigInteger base) {
+        assertThat("the kernel must transfer at least one entry", run.rawScriptHashHex.isEmpty(), is(false));
+        for (Map.Entry<BigInteger, String> entry : run.rawScriptHashHex.entrySet()) {
+            String expected = Hex.encodeHexString(
+                    PublicKeyBytes.fromPrivate(entry.getKey()).getP2shP2wpkhScriptHash());
+            assertThat(
+                    "script hash slot of key " + entry.getKey().subtract(base),
+                    entry.getValue(),
+                    is(equalTo(expected)));
+        }
+        for (PublicKeyBytes key : run.transferred) {
+            assertThat(
+                    Hex.encodeHexString(key.getP2shP2wpkhScriptHash()),
+                    is(equalTo(run.rawScriptHashHex.get(key.getSecretKey()))));
+        }
+    }
+
+    /** Reads every entry's script hash slot straight from the kernel's output buffer. */
+    private static Map<BigInteger, String> readRawScriptHashes(OpenCLGridResult result, BigInteger base) {
+        ByteBuffer buffer = result.getResult().asReadOnlyBuffer().order(OpenClKernelConstants.GPU_NATIVE_WORD_ORDER);
+        int count = buffer.getInt(0);
+        int entries = count == OpenClKernelConstants.OUTPUT_COUNT_FULL_TRANSFER_SENTINEL ? result.getWorkSize() : count;
+        Map<BigInteger, String> scriptHashes = new LinkedHashMap<>();
+        for (int slot = 0; slot < entries; slot++) {
+            int entryBase = OpenClKernelConstants.OUTPUT_HEADER_SIZE_BYTES
+                    + OpenClKernelConstants.OUTPUT_ENTRY_SIZE_BYTES * slot;
+            int workItemIndex = buffer.getInt(entryBase + OpenClKernelConstants.OUTPUT_ENTRY_INDEX_BYTE_OFFSET);
+            byte[] scriptHash = new byte[OpenClKernelConstants.OUTPUT_ENTRY_HASH160_P2SH_P2WPKH_SIZE_BYTES];
+            buffer.get(
+                    entryBase + OpenClKernelConstants.OUTPUT_ENTRY_HASH160_P2SH_P2WPKH_BYTE_OFFSET,
+                    scriptHash,
+                    0,
+                    scriptHash.length);
+            scriptHashes.put(base.add(BigInteger.valueOf(workItemIndex)), Hex.encodeHexString(scriptHash));
+        }
+        return scriptHashes;
+    }
 
     private int assumeDeviceAndGetGridBits() {
         OpenCLPlatformAssume assume = new OpenCLPlatformAssume();
@@ -162,13 +237,17 @@ public class OpenCLP2shP2wpkhFilterIntegrationTest {
         };
     }
 
-    private CProducerOpenCL compactProducerConfig(
-            int batchSizeInBits, GpuFilterType filterType, int keysPerWorkItem, boolean checkP2shP2wpkh) {
+    private CProducerOpenCL producerConfig(
+            int batchSizeInBits,
+            GpuFilterType filterType,
+            int keysPerWorkItem,
+            boolean checkP2shP2wpkh,
+            boolean transferAll) {
         CProducerOpenCL cfg = new CProducerOpenCL();
         cfg.batchSizeInBits = batchSizeInBits;
         cfg.keysPerWorkItem = keysPerWorkItem;
         cfg.enableGpuFilter = true;
-        cfg.transferAll = false;
+        cfg.transferAll = transferAll;
         cfg.gpuFilterType = filterType;
         cfg.checkP2shP2wpkh = checkP2shP2wpkh;
         return cfg;
@@ -181,6 +260,7 @@ public class OpenCLP2shP2wpkhFilterIntegrationTest {
             GpuFilterType filterType,
             int keysPerWorkItem,
             boolean checkP2shP2wpkh,
+            boolean transferAll,
             BigInteger base,
             int bits,
             PublicKeyBytes[] candidates,
@@ -188,8 +268,8 @@ public class OpenCLP2shP2wpkhFilterIntegrationTest {
             throws Exception {
         AddressIterable source = iterableOf(filterEntries);
         Set<BigInteger> expected = new LinkedHashSet<>();
-        OpenCLContext context =
-                new OpenCLContext(compactProducerConfig(bits, filterType, keysPerWorkItem, checkP2shP2wpkh), bitHelper);
+        OpenCLContext context = new OpenCLContext(
+                producerConfig(bits, filterType, keysPerWorkItem, checkP2shP2wpkh, transferAll), bitHelper);
         try {
             context.init();
             switch (filterType) {
@@ -220,6 +300,7 @@ public class OpenCLP2shP2wpkhFilterIntegrationTest {
             }
 
             OpenCLGridResult result = context.createKeys(base);
+            Map<BigInteger, String> rawScriptHashHex = readRawScriptHashes(result, base);
             List<PublicKeyBytes> transferred = List.of(result.getPublicKeyBytes());
             Set<BigInteger> actual = new LinkedHashSet<>();
             for (PublicKeyBytes key : transferred) {
@@ -229,7 +310,7 @@ public class OpenCLP2shP2wpkhFilterIntegrationTest {
                         is(true));
                 actual.add(key.getSecretKey());
             }
-            return new Run(expected, actual, transferred);
+            return new Run(expected, actual, transferred, rawScriptHashHex);
         } finally {
             context.close();
         }

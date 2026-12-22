@@ -95,10 +95,11 @@ public class CConsumerJava {
      * BIP49 wallet carries the hash160 of the redeem script {@code OP_0 OP_PUSHBYTES_20 <compressed key
      * hash>} instead, which only this setting computes and looks up: a third lookup per key.
      *
-     * <p>An OpenCL producer in compact mode computes the third hash on the GPU and lets a key through its
-     * GPU filter when any of the three hashes passes; {@code Finder} hands this setting to every OpenCL
-     * producer ({@code CProducerOpenCL#checkP2shP2wpkh}). In full-transfer mode the consumer computes the
-     * third hash on the CPU from the compressed key hash the kernel transferred.
+     * <p>An OpenCL producer computes the third hash on the GPU and transfers it with the key, in compact and
+     * in full-transfer mode; in compact mode it also lets a key through its GPU filter when any of the three
+     * hashes passes. {@code Finder} and the tuner hand this setting to every OpenCL producer
+     * ({@code CProducerOpenCL#checkP2shP2wpkh}). Only a key from a CPU producer has its third hash computed
+     * by the consumer.
      *
      * <p>Default {@code false}: a database without {@code 3…} addresses gains nothing from the third
      * lookup. A P2SH address of a multisig or other script never matches a single key either way.

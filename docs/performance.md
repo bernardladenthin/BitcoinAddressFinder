@@ -55,7 +55,8 @@ Per work-item:
    and a single **Montgomery simultaneous inversion** covers a whole `KEYS_BATCH_INV`-sized
    sub-batch.
 3. **Per key** — two hash160 chains (SHA-256 → RIPEMD-160 of the uncompressed and the compressed SEC
-   public key), then a 108-byte output entry. In compact mode a GPU Binary Fuse 8 filter decides
+   public key), then a 128-byte output entry (108 bytes until the nested SegWit script-hash slot was
+   added; every measurement in this document before 2026-12-22 used the 108-byte entry). In compact mode a GPU Binary Fuse 8 filter decides
    which entries are emitted (claimed with `atomic_add`, OpenCL 2.0+).
 
 **Field layer** (`src/main/resources/copyfromhashcat/inc_ecc_secp256k1.cl`): 8×`u32` limbs;
@@ -100,8 +101,8 @@ Log₂ of the per-launch work size; each launch produces `2^batchSizeInBits` can
 | `18` | 262,144 | typical OpenCL device |
 | `20`–`21` | 1M–2M | high-end OpenCL device |
 
-Upper bound: `OpenClKernelConstants.BIT_COUNT_FOR_MAX_CHUNKS_ARRAY` (`= 24`, so per-batch result arrays
-stay within Java's 32-bit array-length limit). Larger batches improve GPU occupancy and amortize launch overhead,
+Upper bound: `OpenClKernelConstants.BIT_COUNT_FOR_MAX_CHUNKS_ARRAY` (`= 23`, so per-batch result arrays
+stay within Java's 32-bit array-length limit; `24` while the output entry was 108 bytes). Larger batches improve GPU occupancy and amortize launch overhead,
 but cost more VRAM for the result buffer and more host readback per launch.
 
 ### `KEYS_BATCH_INV` (compile-time)
@@ -601,8 +602,10 @@ host round-trip) over `2^batch` keys, and a larger **`keysPerWorkItem`** amortiz
 **comb anchor** (a full fixed-base scalar multiplication, done once per work-item) over `kpwi` cheap
 affine-walk keys. The rule is therefore: **maximize `batchSizeInBits` and `keysPerWorkItem` while
 keeping ≳ 8 192 work-items resident for occupancy** — not "pick kpwi=128". The ceiling on `batchSizeInBits`
-here is **24** (`2^24 < MAXIMUM_CHUNK_ELEMENTS = 20 648 881`; `2^25` exceeds it); below ~8 192 work-items
-(e.g. `batch=23/kpwi=2048`) occupancy collapses.
+here was **24** (`2^24 < MAXIMUM_CHUNK_ELEMENTS = 20 648 881` with the 108-byte entry; `2^25` exceeds it);
+below ~8 192 work-items (e.g. `batch=23/kpwi=2048`) occupancy collapses. **Since the entry grew to 128 bytes
+the ceiling is 23** (`MAXIMUM_CHUNK_ELEMENTS = 16 777 215 < 2^24`), so the peak below is no longer
+configurable; at `batch=23` the same 8 192 work-items mean `kpwi=1024`, not re-measured.
 
 **Reduced-radix 2²⁶ helps *more* at this optimum, not less.** A matched radix A/B at `batch=24`:
 
@@ -619,8 +622,9 @@ field multiply makes the longer walk the bottleneck. So Stage 5 (reduced-radix) 
 combination with the high-`kpwi` config** than the original `batch=20` +22% headline implied — and the
 earlier "they converge at saturation" reading was a `kpwi=128` artifact.
 
-> **Actionable.** For a sustained scan on an 8 GB RTX-3070-class GPU, prefer `batchSizeInBits = 24`,
-> `keysPerWorkItem = 2048`, reduced-radix on (≈ 266 M keys/s) over the legacy `batch=20, kpwi=128`
+> **Actionable.** For a sustained scan on an 8 GB RTX-3070-class GPU, prefer the largest grid,
+> `batchSizeInBits = 23` since the 128-byte entry (the measured peak was `24`, `keysPerWorkItem = 2048`,
+> reduced-radix on, ≈ 266 M keys/s, with the 108-byte entry), over the legacy `batch=20, kpwi=128`
 > (≈ 200 M). Scale `batchSizeInBits` down for lower-VRAM devices, and re-sweep both axes per device
 > (the `OpenCLInfo` heuristic currently suggests a more conservative `batch=21, kpwi=256` start — a good
 > first guess but ~10% below this peak; sweeping upward from there is worthwhile).
@@ -1311,9 +1315,9 @@ SUGGESTED START CONFIG (heuristic from the info above; sweep keysPerWorkItem to 
 It is **pure, instant arithmetic on the reported `CL_DEVICE_*` values — no benchmark, no profiling
 run** (logic in `OpenClConfigSuggestion`, unit-tested without a GPU):
 
-- **`batchSizeInBits`** — the largest batch whose full-transfer result buffer (`2^bits × 108 B`) fits
+- **`batchSizeInBits`** — the largest batch whose full-transfer result buffer (`2^bits × 128 B`) fits
   ¼ of `CL_DEVICE_MAX_MEM_ALLOC_SIZE`, clamped to `[14, 21]` (below the hard
-  `BIT_COUNT_FOR_MAX_CHUNKS_ARRAY = 24` cap).
+  `BIT_COUNT_FOR_MAX_CHUNKS_ARRAY = 23` cap).
 - **`keysPerWorkItem`** — chosen to keep ≈ 200 work-items per compute unit (`CL_DEVICE_MAX_COMPUTE_UNITS`,
   calibrated from the RTX 3070's ~8192-work-item peak over 40 CUs), rounded down to a power of two,
   clamped `[1, 256]`.

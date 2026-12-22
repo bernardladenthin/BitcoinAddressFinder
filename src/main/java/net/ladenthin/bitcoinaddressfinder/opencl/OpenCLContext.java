@@ -1386,7 +1386,9 @@ public class OpenCLContext implements ReleaseCLObject {
                 privateKeyBase,
                 producerOpenCL.getOverallWorkSize(),
                 dstByteBuffer,
-                () -> localOpenClTask.releaseHostBuffer(dstByteBuffer));
+                () -> localOpenClTask.releaseHostBuffer(dstByteBuffer),
+                // The kernel was built with CHECK_P2SH_P2WPKH (buildOptions) and wrote the script hash slot.
+                producerOpenCL.checkP2shP2wpkh);
     }
 
     private static List<String> getResourceNamesContent(Collection<String> resourceNames) throws IOException {

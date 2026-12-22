@@ -208,11 +208,34 @@ public class PublicKeyBytes {
             byte @NonNull [] compressed,
             byte @Nullable [] uncompressedKeyHash,
             byte @Nullable [] compressedKeyHash) {
+        this(secretKey, uncompressed, compressed, uncompressedKeyHash, compressedKeyHash, null);
+    }
+
+    /**
+     * Canonical constructor with precomputed hashes including the nested SegWit script hash (from GPU output, by a
+     * kernel built with {@code -D CHECK_P2SH_P2WPKH}).
+     *
+     * @param secretKey             the underlying secret
+     * @param uncompressed          the uncompressed SEC public-key bytes
+     * @param compressed            the compressed SEC public-key bytes
+     * @param uncompressedKeyHash   the precomputed RIPEMD-160 hash of {@code uncompressed} (may be {@code null})
+     * @param compressedKeyHash     the precomputed RIPEMD-160 hash of {@code compressed} (may be {@code null})
+     * @param p2shP2wpkhScriptHash  the precomputed hash160 of the P2SH-P2WPKH redeem script of the compressed
+     *                              key (may be {@code null}: then {@link #getP2shP2wpkhScriptHash()} computes it)
+     */
+    public PublicKeyBytes(
+            BigInteger secretKey,
+            byte @NonNull [] uncompressed,
+            byte @NonNull [] compressed,
+            byte @Nullable [] uncompressedKeyHash,
+            byte @Nullable [] compressedKeyHash,
+            byte @Nullable [] p2shP2wpkhScriptHash) {
         this.secretKey = secretKey;
         this.uncompressed = uncompressed;
         this.compressed = compressed;
         this.uncompressedKeyHash = uncompressedKeyHash;
         this.compressedKeyHash = compressedKeyHash;
+        this.p2shP2wpkhScriptHash = p2shP2wpkhScriptHash;
         this.privateKeyValidator = new PrivateKeyValidator();
     }
 
@@ -353,9 +376,10 @@ public class PublicKeyBytes {
      * Returns the (lazily computed) hash160 of the nested SegWit (P2SH-P2WPKH) redeem script of the compressed
      * key: {@code RIPEMD-160(SHA-256(OP_0 OP_PUSHBYTES_20 <compressed key hash>))}.
      *
-     * <p>This is the hash a {@code 3…} address of a BIP49 wallet carries. It is built from
-     * {@link #getCompressedKeyHash()}, so a hash handed over by the GPU is used as it is. SegWit allows
-     * compressed keys only, which is why there is no uncompressed counterpart.
+     * <p>This is the hash a {@code 3…} address of a BIP49 wallet carries. A key from a kernel built with
+     * {@code -D CHECK_P2SH_P2WPKH} carries the hash the GPU computed, which is returned as it is; otherwise it is
+     * computed here from {@link #getCompressedKeyHash()}. SegWit allows compressed keys only, which is why there
+     * is no uncompressed counterpart.
      *
      * @return the 20-byte script hash
      */

@@ -557,6 +557,29 @@ public class PublicKeyBytesTest {
     }
 
     @Test
+    public void getP2shP2wpkhScriptHash_precalculatedScriptHash_isReturnedAsItIs() {
+        // arrange — the GPU computes the script hash itself; a marker shows it is not computed again
+        PublicKeyBytes reference = PublicKeyBytes.fromPrivate(BIP49_REFERENCE_PRIVATE_KEY);
+        byte[] handedOverScriptHash = new byte[OpenClKernelConstants.RIPEMD160_HASH_NUM_BYTES];
+        Arrays.fill(handedOverScriptHash, (byte) 0x22);
+        PublicKeyBytes fromGpu = new PublicKeyBytes(
+                BIP49_REFERENCE_PRIVATE_KEY,
+                reference.getUncompressed(),
+                reference.getCompressed(),
+                reference.getUncompressedKeyHash(),
+                reference.getCompressedKeyHash(),
+                handedOverScriptHash);
+
+        // act
+        byte[] scriptHash = fromGpu.getP2shP2wpkhScriptHash();
+
+        // assert
+        assertThat(scriptHash, is(equalTo(handedOverScriptHash)));
+        assertThat(fromGpu.getCompressedKeyHash(), is(equalTo(reference.getCompressedKeyHash())));
+        assertThat(fromGpu.getUncompressedKeyHash(), is(equalTo(reference.getUncompressedKeyHash())));
+    }
+
+    @Test
     public void getP2shP2wpkhScriptHash_calledTwice_returnsTheSameValue() {
         // arrange
         PublicKeyBytes publicKeyBytes = PublicKeyBytes.fromPrivate(BIP49_REFERENCE_PRIVATE_KEY);

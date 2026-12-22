@@ -275,7 +275,7 @@ The OpenCL kernel then evaluates `secretBase + i` for `i &#x2208; [0, 2^batchSiz
 | `18`              | 262,144                 | typical OpenCL device &#x2014; used by `config_Find_1OpenCLDevice.json` |
 | `20`&#x2013;`21`  | 1M&#x2013;2M            | high-end OpenCL device |
 
-**Upper bound**: [`OpenClKernelConstants.BIT_COUNT_FOR_MAX_CHUNKS_ARRAY`](src/main/java/net/ladenthin/bitcoinaddressfinder/constants/OpenClKernelConstants.java) (`= 24`) &#x2014; derived from `Integer.MAX_VALUE / CHUNK_SIZE_NUM_BYTES` so per-batch result arrays cannot exceed Java's 32-bit array-length limit. **Default**: `0` (sequential, no batching).
+**Upper bound**: [`OpenClKernelConstants.BIT_COUNT_FOR_MAX_CHUNKS_ARRAY`](src/main/java/net/ladenthin/bitcoinaddressfinder/constants/OpenClKernelConstants.java) (`= 23`) &#x2014; derived from `(Integer.MAX_VALUE - OUTPUT_HEADER_SIZE_BYTES) / OUTPUT_ENTRY_SIZE_BYTES` so per-batch result arrays cannot exceed Java's 32-bit array-length limit. It was `24` until the output entry grew from 108 to 128 bytes for the [nested SegWit script hash](#nested-segwit-addresses-3-enablep2shp2wpkh). **Default**: `0` (sequential, no batching).
 
 #### Relation to `keysPerWorkItem`
 
@@ -709,11 +709,11 @@ Every key is looked up by two hash160 values: of its uncompressed and of its com
 
 the consumer computes that hash for every key and looks it up too — a third lookup per key, so the `checkedKeys` count advances by three per candidate instead of two. A hit is logged as `hit: Found the address: P2SH-P2WPKH address: [3…] scriptHashHex: […] …` followed by the usual key details, and reported to result listeners with the `3…` address and the script hash.
 
-On an OpenCL producer, `Finder` passes the setting on to the kernel (it is not a field of `producerOpenCL`): in compact mode the kernel computes the script hash on the GPU and lets a key through the GPU filter when any of the three hashes passes. The output entry is **unchanged** — the script hash is a function of the compressed hash160 the entry already carries, so the consumer derives it from there for the few keys that pass. Transferring it would have grown every entry from 108 to 128 bytes and lowered the largest possible grid from `batchSizeInBits` 24 to 23. In full-transfer mode the consumer computes the script hash for every key on the CPU.
+On an OpenCL producer, `Finder` (and the tuner) passes the setting on to the kernel (it is not a field of `producerOpenCL`). The kernel then computes the script hash on the GPU and writes it into the output entry, in compact and in full-transfer mode, so the host never hashes a GPU key itself; in compact mode it also lets a key through the GPU filter (`FUSE_8` or `FUSE_16`) when any of the three hashes passes. The entry has a slot for it whether the setting is on or not, so there is one layout: every entry is **128 bytes** (it was 108), which lowers the largest possible grid from `batchSizeInBits` 24 to **23**. A CPU producer's keys get their script hash from the consumer.
 
 Default `false`, because a database without `3…` addresses gains nothing from the third hash. To search a BIP49 wallet with the BIP39 key producer, use `"bip32Path": "M/49H/0H/0H/0"` (receive chain) or `"M/49H/0H/0H/1"` (change).
 
-**How compact mode works** — the kernel checks both the compressed and uncompressed hash160 of each candidate against the uploaded filter; a work-item that hits claims an output slot via an `atomic_add` on a shared count word and writes its entry there, so the buffer holds exactly the hits (each entry carries its own work-item index for secret-key reconstruction). A non-hit writes nothing.
+**How compact mode works** — the kernel checks both the compressed and uncompressed hash160 of each candidate (and, with `enableP2shP2wpkh`, its nested SegWit script hash) against the uploaded filter; a work-item that hits claims an output slot via an `atomic_add` on a shared count word and writes its entry there, so the buffer holds exactly the hits (each entry carries its own work-item index for secret-key reconstruction). A non-hit writes nothing.
 
 **No false negatives** — the Binary Fuse 8 guarantee carries to the GPU unchanged: any address actually in the database is always flagged. The GPU pre-filter only shrinks the GPU→CPU transfer; the ~0.4 % false positives among the survivors are verified against LMDB on the CPU exactly as for the in-RAM `BINARY_FUSE_8` backend (LMDB stays open as the verifier), so no false positive is ever reported as a hit.
 
@@ -1793,7 +1793,9 @@ For technical details, see:
 > 512 / 1024, on hosts whose power limit was checked to be the card's default. One run per card on one
 > stranger's host: clocks and co-tenancy are outside our control, so read these as *what renting that card
 > typically gets you*. **Best settings:** on every NVIDIA card the winner was `batchSizeInBits = 24` with
-> `keysPerWorkItem` 512 or 1024 — far above the default candidate list, which stops at 256. Raw data:
+> `keysPerWorkItem` 512 or 1024 — far above the default candidate list, which stops at 256. These runs
+> used the 108-byte output entry; since the entry carries the nested SegWit script hash (128 bytes) the
+> largest grid is `batchSizeInBits = 23`, which has not been re-measured. Raw data:
 > [`tuner_vast_fuse16_2026-10-15.csv`](docs/measurements/tuner_vast_fuse16_2026-10-15.csv) (`FUSE_16`
 > re-measurement, with the `FUSE_8` arms of the same hosts) and
 > [`tuner_vast_2026-10-15.csv`](docs/measurements/tuner_vast_2026-10-15.csv) (first pass, all 150 arms).

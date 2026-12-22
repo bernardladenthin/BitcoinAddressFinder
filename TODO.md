@@ -66,16 +66,17 @@ it is done, as for every other item in this file.
 ### Nested SegWit (`consumerJava.enableP2shP2wpkh`): measure what the third hash costs
 
 Raised by [discussion #433](https://github.com/bernardladenthin/BitcoinAddressFinder/discussions/433).
-The lookup of `3…` addresses (P2SH-P2WPKH) is implemented on the CPU and in the OpenCL kernel (compact
-mode probes the GPU filter with the script hash; the output entry is unchanged). Not measured yet:
+The lookup of `3…` addresses (P2SH-P2WPKH) is implemented on the CPU and in the OpenCL kernel: the
+kernel computes the script hash, probes the GPU filter with it in compact mode and transfers it in a
+slot of its own, so the output entry grew from 108 to 128 bytes and the largest grid from
+`batchSizeInBits` 24 to 23. Not measured yet:
 - **CPU:** keys/s with and without the setting (one SHA-256 over 22 bytes, one RIPEMD-160 and a third
   lookup per key).
 - **GPU compact mode:** kernel rate with and without `-D CHECK_P2SH_P2WPKH` (a third hash chain and
   filter probe per key), and the survivor rate (three probes raise the false positives by half).
-- **GPU full-transfer mode:** the consumer computes the script hash for every key on the CPU.
-- **`TuneConfiguration`** builds its OpenCL arms itself (not through `Finder.configureProducer`), so they
-  run without `-D CHECK_P2SH_P2WPKH` even when the template's consumer sets `enableP2shP2wpkh`: the tuner
-  would measure a kernel the run does not use. Pass the setting on there too before tuning with it.
+- **GPU full-transfer mode:** the kernel rate with the third chain, and the host's third lookup per key.
+- **The 128-byte entry itself:** +18.5 % readback per entry in full-transfer mode, and the best grid on
+  the cards of the README's tuner table now that `batchSizeInBits = 24` (their measured winner) is gone.
 
 Then decide whether the default stays `false`, and say in the README what it costs.
 

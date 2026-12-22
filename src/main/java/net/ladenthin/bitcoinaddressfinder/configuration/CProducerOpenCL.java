@@ -117,10 +117,11 @@ public class CProducerOpenCL extends CProducer {
      * producer that let keys through for a hash the consumer does not look up would only waste lookups; a
      * consumer that looks up a hash the GPU filter does not know would miss every such key in compact mode.
      * <p>
-     * When {@code true} the kernel is built with {@code -D CHECK_P2SH_P2WPKH}. The output entry is
-     * unchanged: the script hash is a function of the compressed key hash the entry already carries, so the
-     * consumer derives it from there. Only compact mode computes it on the GPU; in full-transfer mode the
-     * consumer computes it for every key.
+     * When {@code true} the kernel is built with {@code -D CHECK_P2SH_P2WPKH}: it computes the script hash on
+     * the GPU in both modes, probes the GPU filter with it in compact mode, and writes it into the output
+     * entry's own slot ({@code OpenClKernelConstants#OUTPUT_ENTRY_HASH160_P2SH_P2WPKH_BYTE_OFFSET}), so the
+     * host never hashes a GPU key itself. The slot is part of every entry either way: one layout of 128
+     * bytes, which caps {@code batchSizeInBits} at 23.
      */
     @JsonIgnore
     public boolean checkP2shP2wpkh = false;
