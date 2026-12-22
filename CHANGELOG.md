@@ -23,7 +23,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   SegWit script hash, and 2^24 entries of that size no longer fit one buffer. **A configuration with
   `batchSizeInBits: 24` is refused at start and has to be lowered to 23**; the message names both numbers and the
   reason. `keysPerWorkItem` is best tuned again with `TuneConfiguration`, whose default candidates end at 23 now:
-  24 was the measured winner on every NVIDIA card in the README, and 23 has not been measured.
+  24 was the measured winner on every NVIDIA card in the README. Where both were measured with the 108-byte
+  entry, the best arm at 23 was 2 to 3 % slower than at 24 on two NVIDIA laptop GPUs and 7 to 8 % slower on an
+  RX 7900 XTX (out-of-line kernel), and faster than at 24 on two integrated GPUs; the 128-byte entry itself has
+  not been measured.
 - **logback-classic 1.6.8, Error Prone 2.53.0, spotless-maven-plugin 3.12.0, maven-artifact 3.10.2,
   `ossf/scorecard-action` v2.6.0, `github/codeql-action` v4.39.4 and `anthropics/claude-code-action`
   v1.0.286**, in step with the sibling repositories (Dependabot had moved the other three to Error

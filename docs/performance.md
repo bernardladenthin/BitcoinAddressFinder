@@ -606,7 +606,8 @@ keeping ≳ 8 192 work-items resident for occupancy** — not "pick kpwi=128". T
 here was **24** (`2^24 < MAXIMUM_CHUNK_ELEMENTS = 20 648 881` with the 108-byte entry; `2^25` exceeds it);
 below ~8 192 work-items (e.g. `batch=23/kpwi=2048`) occupancy collapses. **Since the entry grew to 128 bytes
 the ceiling is 23** (`MAXIMUM_CHUNK_ELEMENTS = 16 777 215 < 2^24`), so the peak below is no longer
-configurable; at `batch=23` the same 8 192 work-items mean `kpwi=1024`, not re-measured.
+configurable; the best cell at `batch=23` is `kpwi=512` with 260 M keys/s, 2 % below it (measured with the
+108-byte entry, not repeated with the 128-byte one).
 
 **Reduced-radix 2²⁶ helps *more* at this optimum, not less.** A matched radix A/B at `batch=24`:
 

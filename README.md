@@ -1799,7 +1799,7 @@ For technical details, see:
 > typically gets you*. **Best settings:** on every NVIDIA card the winner was `batchSizeInBits = 24` with
 > `keysPerWorkItem` 512 or 1024 — far above the default candidate list, which stops at 256. These runs
 > used the 108-byte output entry; since the entry carries the nested SegWit script hash (128 bytes) the
-> largest grid is `batchSizeInBits = 23`, which has not been re-measured. Raw data:
+> largest grid is `batchSizeInBits = 23`, which this first pass did not sweep (it tried 20, 22 and 24). Raw data:
 > [`tuner_vast_fuse16_2026-10-15.csv`](docs/measurements/tuner_vast_fuse16_2026-10-15.csv) (`FUSE_16`
 > re-measurement, with the `FUSE_8` arms of the same hosts) and
 > [`tuner_vast_2026-10-15.csv`](docs/measurements/tuner_vast_2026-10-15.csv) (first pass, all 150 arms).

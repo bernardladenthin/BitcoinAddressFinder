@@ -77,6 +77,8 @@ slot of its own, so the output entry grew from 108 to 128 bytes and the largest 
 - **GPU full-transfer mode:** the kernel rate with the third chain, and the host's third lookup per key.
 - **The 128-byte entry itself:** +18.5 % readback per entry in full-transfer mode, and the best grid on
   the cards of the README's tuner table now that `batchSizeInBits = 24` (their measured winner) is gone.
+  With the 108-byte entry the best arm at 23 was 2-3 % (RTX 3070 Laptop, RTX 500 Ada) and 7-8 % (RX 7900 XTX,
+  out-of-line) below the best at 24.
 
 Then decide whether the default stays `false`, and say in the README what it costs.
 
