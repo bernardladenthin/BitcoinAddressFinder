@@ -22,8 +22,9 @@ and understanding *why* — it goes well beyond the defaults.
    (≈ **670 M keys/s**; the out-of-line/`noinline` kernel reaches only ≈ 188 M keys/s at that same arm —
    §9). Never leave it at `1`. Sweep both axes on your hardware (§4 "Joint (batch, kpwi) optimum").
 3. **Maximize `batchSizeInBits` too** — a larger batch amortizes the per-launch overhead and lets a
-   larger `keysPerWorkItem` amortize the one-time comb anchor. Push it up to **`24`** (the
-   `MAXIMUM_CHUNK_ELEMENTS` cap) on an 8 GB+ GPU, scaling down for lower VRAM, while keeping ≳ 8 192
+   larger `keysPerWorkItem` amortize the one-time comb anchor. Push it up to **`23`** (the
+   `MAXIMUM_CHUNK_ELEMENTS` cap; it was `24` with the 108-byte output entry, and the `batch=24` optima in this
+   document were measured then) on an 8 GB+ GPU, scaling down for lower VRAM, while keeping ≳ 8 192
    work-items resident (`2^batchSizeInBits / keysPerWorkItem`). `batchSizeInBits` must be ≥
    `log2(keysPerWorkItem)`. The old fixed `batch=20, kpwi=128` is ~33% (NVIDIA) / ~2× (AMD) below the
    joint optimum.
@@ -54,8 +55,10 @@ Per work-item:
    same anchor `P₀` (§5, Stage 1). The fixed multiples `m·G` come from a host-uploaded `i·G` table,
    and a single **Montgomery simultaneous inversion** covers a whole `KEYS_BATCH_INV`-sized
    sub-batch.
-3. **Per key** — two hash160 chains (SHA-256 → RIPEMD-160 of the uncompressed and the compressed SEC
-   public key), then a 108-byte output entry. In compact mode a GPU Binary Fuse 8 filter decides
+3. **Per key** — three hash160 chains (SHA-256 → RIPEMD-160 of the uncompressed SEC public key, of the
+   compressed one, and of the nested SegWit redeem script over the compressed key's hash), then a 128-byte
+   output entry on a 128-byte boundary. **Every measurement in this document before 2026-12-23 is of a kernel
+   with the first two chains and a 108-byte entry.** In compact mode a GPU Binary Fuse 8 filter decides
    which entries are emitted (claimed with `atomic_add`, OpenCL 2.0+).
 
 **Field layer** (`src/main/resources/copyfromhashcat/inc_ecc_secp256k1.cl`): 8×`u32` limbs;
@@ -100,8 +103,8 @@ Log₂ of the per-launch work size; each launch produces `2^batchSizeInBits` can
 | `18` | 262,144 | typical OpenCL device |
 | `20`–`21` | 1M–2M | high-end OpenCL device |
 
-Upper bound: `OpenClKernelConstants.BIT_COUNT_FOR_MAX_CHUNKS_ARRAY` (`= 24`, so per-batch result arrays
-stay within Java's 32-bit array-length limit). Larger batches improve GPU occupancy and amortize launch overhead,
+Upper bound: `OpenClKernelConstants.BIT_COUNT_FOR_MAX_CHUNKS_ARRAY` (`= 23`, so per-batch result arrays
+stay within Java's 32-bit array-length limit; `24` while the output entry was 108 bytes). Larger batches improve GPU occupancy and amortize launch overhead,
 but cost more VRAM for the result buffer and more host readback per launch.
 
 ### `KEYS_BATCH_INV` (compile-time)
@@ -601,8 +604,11 @@ host round-trip) over `2^batch` keys, and a larger **`keysPerWorkItem`** amortiz
 **comb anchor** (a full fixed-base scalar multiplication, done once per work-item) over `kpwi` cheap
 affine-walk keys. The rule is therefore: **maximize `batchSizeInBits` and `keysPerWorkItem` while
 keeping ≳ 8 192 work-items resident for occupancy** — not "pick kpwi=128". The ceiling on `batchSizeInBits`
-here is **24** (`2^24 < MAXIMUM_CHUNK_ELEMENTS = 20 648 881`; `2^25` exceeds it); below ~8 192 work-items
-(e.g. `batch=23/kpwi=2048`) occupancy collapses.
+here was **24** (`2^24 < MAXIMUM_CHUNK_ELEMENTS = 20 648 881` with the 108-byte entry; `2^25` exceeds it);
+below ~8 192 work-items (e.g. `batch=23/kpwi=2048`) occupancy collapses. **Since the entry grew to 128 bytes
+the ceiling is 23** (`MAXIMUM_CHUNK_ELEMENTS = 16 777 215 < 2^24`), so the peak below is no longer
+configurable; the best cell at `batch=23` is `kpwi=512` with 260 M keys/s, 2 % below it (measured with the
+108-byte entry, not repeated with the 128-byte one).
 
 **Reduced-radix 2²⁶ helps *more* at this optimum, not less.** A matched radix A/B at `batch=24`:
 
@@ -619,8 +625,9 @@ field multiply makes the longer walk the bottleneck. So Stage 5 (reduced-radix) 
 combination with the high-`kpwi` config** than the original `batch=20` +22% headline implied — and the
 earlier "they converge at saturation" reading was a `kpwi=128` artifact.
 
-> **Actionable.** For a sustained scan on an 8 GB RTX-3070-class GPU, prefer `batchSizeInBits = 24`,
-> `keysPerWorkItem = 2048`, reduced-radix on (≈ 266 M keys/s) over the legacy `batch=20, kpwi=128`
+> **Actionable.** For a sustained scan on an 8 GB RTX-3070-class GPU, prefer the largest grid,
+> `batchSizeInBits = 23` since the 128-byte entry (the measured peak was `24`, `keysPerWorkItem = 2048`,
+> reduced-radix on, ≈ 266 M keys/s, with the 108-byte entry), over the legacy `batch=20, kpwi=128`
 > (≈ 200 M). Scale `batchSizeInBits` down for lower-VRAM devices, and re-sweep both axes per device
 > (the `OpenCLInfo` heuristic currently suggests a more conservative `batch=21, kpwi=256` start — a good
 > first guess but ~10% below this peak; sweeping upward from there is worthwhile).
@@ -1218,15 +1225,15 @@ The three modes (each rebuilds the kernel in `@Setup`, outside timing):
 | `kernelProfileStage` | kernel does | define |
 |---|---|---|
 | `NO_HASH160` | EC point generation only (hash160 slots filled from X) | `-D PROFILE_SKIP_HASH160` |
-| `ONE_HASH160` | EC + one hash160 chain (compressed reuses uncompressed) | `-D PROFILE_SKIP_SECOND_HASH160` |
-| `FULL` (default) | EC + both hash160 chains (the real kernel) | *(none)* |
+| `ONE_HASH160` | EC + one hash160 chain (the other two reuse its hash) | `-D PROFILE_SKIP_SECOND_HASH160` |
+| `FULL` (default) | EC + all three hash160 chains (the real kernel) | *(none)* |
 
 **Interpreting it** — throughput is inverse time, so convert each mode to a per-op time `t = 1/ops`
 (compact mode, so transfer is negligible and `t` is ~pure compute):
 
 - EC arithmetic = `t(NO_HASH160)`
 - one hash160 chain = `t(ONE_HASH160) − t(NO_HASH160)`
-- the second hash160 chain = `t(FULL) − t(ONE_HASH160)`
+- the other two hash160 chains = `t(FULL) − t(ONE_HASH160)`
 - as a share of the kernel: divide each by `t(FULL)`.
 
 **Caveats.** The non-`FULL` modes emit **incorrect** hash160s (they skip the real hashing) — this is
@@ -1252,14 +1259,19 @@ Per-op-time attribution of the **full kernel**:
 | hash160 chain #2 (compressed) | 19.2% |
 | **both hash160 chains** | **43%** |
 
+This attribution is of the kernel with two chains. The third one (nested SegWit) hashes one SHA-256 block and one
+RIPEMD-160 block, exactly what chain #2 does, so it should add about chain #2's 19 % to the kernel time, i.e. cost
+about 16 % of the keys/s. Derived, not measured on a GPU; on pocl (4-core cloud CPU, `batchSizeInBits=15`,
+`keysPerWorkItem=128`, full transfer) it added 23 %.
+
 This **refines the old §2 estimate** ("EC ≈ 60–75%, hashing ≈ 30%"): after Stage 4 the split is closer
 to **EC 57% / hashing 43%** — hashing is a larger slice than previously assumed, and the two chains
 are comparable (the uncompressed SEC is 2 SHA-256 blocks vs 1 for compressed, but both share a
 RIPEMD-160, so the gap is only ~4 pts). Direct consequences for what to optimize next:
 
-- **Both hash160 chains (uncompressed and compressed) are mandatory and must always be computed** —
-  dropping either is explicitly out of scope (the tool must find both legacy/uncompressed and
-  compressed addresses). The 43% hashing cost is therefore a target for *faster* hashing
+- **All hash160 chains (uncompressed, compressed, nested SegWit) are mandatory and must always be computed** —
+  dropping one is explicitly out of scope (the tool must find uncompressed, compressed and nested SegWit
+  addresses). The 43% hashing cost is therefore a target for *faster* hashing
   (e.g. SHA-256/RIPEMD-160 micro-optimisation, sharing work between the two chains), **not** for
   skipping a chain. The `NO_HASH160`/`ONE_HASH160` modes above are **diagnostic only** — they exist
   to measure the split, never to run in production.
@@ -1311,9 +1323,9 @@ SUGGESTED START CONFIG (heuristic from the info above; sweep keysPerWorkItem to 
 It is **pure, instant arithmetic on the reported `CL_DEVICE_*` values — no benchmark, no profiling
 run** (logic in `OpenClConfigSuggestion`, unit-tested without a GPU):
 
-- **`batchSizeInBits`** — the largest batch whose full-transfer result buffer (`2^bits × 108 B`) fits
+- **`batchSizeInBits`** — the largest batch whose full-transfer result buffer (`2^bits × 128 B`) fits
   ¼ of `CL_DEVICE_MAX_MEM_ALLOC_SIZE`, clamped to `[14, 21]` (below the hard
-  `BIT_COUNT_FOR_MAX_CHUNKS_ARRAY = 24` cap).
+  `BIT_COUNT_FOR_MAX_CHUNKS_ARRAY = 23` cap).
 - **`keysPerWorkItem`** — chosen to keep ≈ 200 work-items per compute unit (`CL_DEVICE_MAX_COMPUTE_UNITS`,
   calibrated from the RTX 3070's ~8192-work-item peak over 40 CUs), rounded down to a power of two,
   clamped `[1, 256]`.

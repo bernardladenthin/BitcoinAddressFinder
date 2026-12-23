@@ -23,8 +23,8 @@ import org.junit.jupiter.api.Test;
  * question behind {@code TuneConfiguration.runArm}'s per-arm error handling.
  *
  * <p>The tuner sweeps {@code batchSizeInBits} up to the hard framework cap {@code
- * BIT_COUNT_FOR_MAX_CHUNKS_ARRAY} (24), whose per-launch output buffer scales as {@code 2^bits}
- * (~1.8&nbsp;GB at 24). A card too small to serve that buffer must skip the arm, not abort the run.
+ * BIT_COUNT_FOR_MAX_CHUNKS_ARRAY} (23), whose per-launch output buffer scales as {@code 2^bits}
+ * (~1.07&nbsp;GB at 23). A card too small to serve that buffer must skip the arm, not abort the run.
  * Whether {@code catch (Exception)} is enough hinges on <em>what type</em> the driver throws. This
  * test answers it by measurement rather than assumption: with JOCL exceptions enabled it is a JOCL
  * {@link OpenClCallFailedException} (a {@link RuntimeException}), <b>not</b> an {@link OutOfMemoryError}. So the

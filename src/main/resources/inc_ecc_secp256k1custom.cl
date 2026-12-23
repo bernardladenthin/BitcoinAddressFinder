@@ -86,28 +86,39 @@ k_local[0] = 0x929f72dc;
 #define SHA256_INPUT_TOTAL_BYTES_COMPRESSED      (SHA256_INPUT_BLOCKS_FOR_COMPRESSED_SEC * SHA256_INPUT_BLOCK_SIZE_BYTES) // 64
 #define SHA256_INPUT_TOTAL_WORDS_COMPRESSED      (SHA256_INPUT_BLOCKS_FOR_COMPRESSED_SEC * SHA256_INPUT_BLOCK_SIZE_WORDS) // 16
 
+// ==== Nested SegWit (P2SH-P2WPKH) redeem script: OP_0 OP_PUSHBYTES_20 <hash160 of the compressed key> ====
+// Mirrors Java AddressConstants OP_0 / OP_PUSHBYTES_20 / P2WPKH_REDEEM_SCRIPT_NUM_BYTES. One SHA-256 block.
+#define P2WPKH_REDEEM_SCRIPT_OP_0                0x00
+#define P2WPKH_REDEEM_SCRIPT_OP_PUSHBYTES_20     0x14
+#define P2WPKH_REDEEM_SCRIPT_NUM_BYTES           (2 + RIPEMD160_HASH_NUM_BYTES)                 // 22
+#define P2WPKH_REDEEM_SCRIPT_NUM_BITS            (P2WPKH_REDEEM_SCRIPT_NUM_BYTES * BITS_PER_BYTE) // 176
+
 // ==== Individual Chunk Sizes (Words in OpenCL) ====
 #define CHUNK_SIZE_00_NUM_WORDS_BIG_ENDIAN_X                         ONE_COORDINATE_NUM_WORDS
 #define CHUNK_SIZE_01_NUM_WORDS_BIG_ENDIAN_Y                         ONE_COORDINATE_NUM_WORDS
 #define CHUNK_SIZE_10_NUM_WORDS_RIPEMD160_UNCOMPRESSED               RIPEMD160_HASH_NUM_WORDS
 #define CHUNK_SIZE_11_NUM_WORDS_RIPEMD160_COMPRESSED                 RIPEMD160_HASH_NUM_WORDS
+#define CHUNK_SIZE_12_NUM_WORDS_RIPEMD160_P2SH_P2WPKH                RIPEMD160_HASH_NUM_WORDS
 
 // ==== Offsets Within a Chunk ====
 #define CHUNK_OFFSET_00_NUM_WORDS_BIG_ENDIAN_X                       0
 #define CHUNK_OFFSET_01_NUM_WORDS_BIG_ENDIAN_Y                       (CHUNK_OFFSET_00_NUM_WORDS_BIG_ENDIAN_X           + CHUNK_SIZE_00_NUM_WORDS_BIG_ENDIAN_X)
 #define CHUNK_OFFSET_10_NUM_WORDS_RIPEMD160_UNCOMPRESSED             (CHUNK_OFFSET_01_NUM_WORDS_BIG_ENDIAN_Y           + CHUNK_SIZE_01_NUM_WORDS_BIG_ENDIAN_Y)
 #define CHUNK_OFFSET_11_NUM_WORDS_RIPEMD160_COMPRESSED               (CHUNK_OFFSET_10_NUM_WORDS_RIPEMD160_UNCOMPRESSED + CHUNK_SIZE_10_NUM_WORDS_RIPEMD160_UNCOMPRESSED)
-#define CHUNK_OFFSET_99_NUM_WORDS_END_OF_CHUNK                       (CHUNK_OFFSET_11_NUM_WORDS_RIPEMD160_COMPRESSED   + CHUNK_SIZE_11_NUM_WORDS_RIPEMD160_COMPRESSED)
+#define CHUNK_OFFSET_12_NUM_WORDS_RIPEMD160_P2SH_P2WPKH              (CHUNK_OFFSET_11_NUM_WORDS_RIPEMD160_COMPRESSED   + CHUNK_SIZE_11_NUM_WORDS_RIPEMD160_COMPRESSED)
+#define CHUNK_OFFSET_99_NUM_WORDS_END_OF_CHUNK                       (CHUNK_OFFSET_12_NUM_WORDS_RIPEMD160_P2SH_P2WPKH  + CHUNK_SIZE_12_NUM_WORDS_RIPEMD160_P2SH_P2WPKH)
 
 // ==== Total Chunk Size ====
 #define CHUNK_SIZE_NUM_WORDS                                         CHUNK_OFFSET_99_NUM_WORDS_END_OF_CHUNK
 
 // ==== Unified output buffer (ONE physical layout, two write modes) ====
-// Mirrors Java OpenClKernelConstants OUTPUT_* constants. The buffer begins with a
-// single-word count header, then fixed-stride entries that ALWAYS carry the work_item_index
-// as their first word (redundant in full-transfer mode, where entry i sits at slot i, but it
-// keeps the stride identical to compact mode). Word offsets here equal the Java byte offsets / 4.
-#define OUTPUT_HEADER_NUM_WORDS                                      1   // 4-byte count word at r[0]
+// Mirrors Java OpenClKernelConstants OUTPUT_* constants. The buffer begins with a header of one
+// entry's size whose first word is the count, then fixed-stride entries that ALWAYS carry the
+// work_item_index as their first word (redundant in full-transfer mode, where entry i sits at slot i,
+// but it keeps the stride identical to compact mode). Word offsets here equal the Java byte offsets / 4.
+// The header takes a whole stride so every entry starts on a 128-byte boundary and lies in one 128-byte
+// cache line, and the count word the hits increment atomically shares its line with no entry.
+#define OUTPUT_HEADER_NUM_WORDS                                      OUTPUT_ENTRY_NUM_WORDS
 #define OUTPUT_COUNT_FULL_TRANSFER_SENTINEL                          0xFFFFFFFF
 #define OUTPUT_ENTRY_INDEX_NUM_WORDS                                 1   // work_item_index (u32)
 #define OUTPUT_ENTRY_OFFSET_INDEX                                    0
@@ -115,7 +126,9 @@ k_local[0] = 0x929f72dc;
 #define OUTPUT_ENTRY_OFFSET_Y                                        (OUTPUT_ENTRY_OFFSET_X + CHUNK_SIZE_00_NUM_WORDS_BIG_ENDIAN_X)
 #define OUTPUT_ENTRY_OFFSET_RIPEMD160_UNCOMPRESSED                   (OUTPUT_ENTRY_OFFSET_Y + CHUNK_SIZE_01_NUM_WORDS_BIG_ENDIAN_Y)
 #define OUTPUT_ENTRY_OFFSET_RIPEMD160_COMPRESSED                     (OUTPUT_ENTRY_OFFSET_RIPEMD160_UNCOMPRESSED + CHUNK_SIZE_10_NUM_WORDS_RIPEMD160_UNCOMPRESSED)
-#define OUTPUT_ENTRY_NUM_WORDS                                       (OUTPUT_ENTRY_OFFSET_RIPEMD160_COMPRESSED + CHUNK_SIZE_11_NUM_WORDS_RIPEMD160_COMPRESSED)
+// The nested SegWit (P2SH-P2WPKH) script hash; it fills the entry to 32 words = 128 bytes.
+#define OUTPUT_ENTRY_OFFSET_RIPEMD160_P2SH_P2WPKH                    (OUTPUT_ENTRY_OFFSET_RIPEMD160_COMPRESSED + CHUNK_SIZE_11_NUM_WORDS_RIPEMD160_COMPRESSED)
+#define OUTPUT_ENTRY_NUM_WORDS                                       (OUTPUT_ENTRY_OFFSET_RIPEMD160_P2SH_P2WPKH + CHUNK_SIZE_12_NUM_WORDS_RIPEMD160_P2SH_P2WPKH)
 // ==== END: SYNCHRONIZED WITH JAVA CONSTANTS ====
 
 /**
@@ -561,6 +574,32 @@ inline void ripemd160_hash_prebuilt_block_swap(const u32 *block, u32 *out_h)
     ripemd160_transform(w0, w1, w2, w3, out_h);
 }
 
+// hash160 of the nested SegWit (P2SH-P2WPKH) redeem script OP_0 OP_PUSHBYTES_20 <key_hash>: the hash a
+// 3... address of a BIP49 wallet carries. key_hash and out_h are in the form ripemd160_hash_prebuilt_block_swap
+// writes (5 little-endian words that hold the canonical hash160 bytes in memory order), so swap_u32 turns a
+// key_hash word into the big-endian word SHA-256 reads. sha256_block (16 words) and ripemd160_block (16 words)
+// are scratch the caller no longer needs.
+inline void p2sh_p2wpkh_script_hash160(const u32 *key_hash, u32 *sha256_block, u32 *ripemd160_block, u32 *out_h)
+{
+    #pragma unroll
+    for (int i = 0; i < SHA256_INPUT_BLOCK_SIZE_WORDS; i++) {
+        sha256_block[i] = 0;
+    }
+    be_buffer_put_byte(sha256_block, 0, P2WPKH_REDEEM_SCRIPT_OP_0);
+    be_buffer_put_byte(sha256_block, 1, P2WPKH_REDEEM_SCRIPT_OP_PUSHBYTES_20);
+    #pragma unroll
+    for (int i = 0; i < RIPEMD160_HASH_NUM_WORDS; i++) {
+        be_buffer_put_u32(sha256_block, 2u + (u32)i * 4u, swap_u32(key_hash[i])); // key hash bytes 2..21
+    }
+    be_buffer_put_byte(sha256_block, P2WPKH_REDEEM_SCRIPT_NUM_BYTES, 0x80); // pad bit right after the script
+    sha256_block[SHA256_INPUT_BLOCK_SIZE_WORDS - 1] = P2WPKH_REDEEM_SCRIPT_NUM_BITS; // 176
+
+    u32 sha256_digest[SHA256_HASH_NUM_WORDS];
+    sha256_hash_prebuilt_blocks(sha256_block, 1, sha256_digest);
+    build_ripemd160_block_from_sha256(sha256_digest, ripemd160_block);
+    ripemd160_hash_prebuilt_block_swap(ripemd160_block, out_h);
+}
+
 /**
  * @define REUSE_UNCOMPRESSED_SEC_FOR_COMPRESSED
  *
@@ -613,6 +652,7 @@ inline void ripemd160_hash_prebuilt_block_swap(const u32 *block, u32 *out_h)
  * - X and Y coordinates of the resulting public key (in big-endian)
  * - RIPEMD-160 hash of the SHA-256 hash of the uncompressed public key
  * - RIPEMD-160 hash of the SHA-256 hash of the compressed public key
+ * - RIPEMD-160 hash of the SHA-256 hash of the nested SegWit redeem script of the compressed key
  *
  * Computation steps per work item:
  * 1. Take base private key from global memory and modify it by OR-ing with the thread's global ID.
@@ -621,13 +661,14 @@ inline void ripemd160_hash_prebuilt_block_swap(const u32 *block, u32 *out_h)
  * 4. Store X and Y coordinates in output buffer.
  * 5. Serialize uncompressed SEC format (0x04 + X + Y), hash it (SHA-256 then RIPEMD-160), and store the hash.
  * 6. Serialize compressed SEC format (0x02/0x03 + X), hash it (SHA-256 then RIPEMD-160), and store the hash.
+ * 7. Hash the nested SegWit redeem script (0x00 0x14 + the hash of step 6) the same way and store it.
  *
  * Optimization:
  * - If `REUSE_FOR_COMPRESSED` is defined, the buffer used for the uncompressed SEC format is reused for
  *   the compressed version to reduce memory footprint.
  *
  * @param r Output buffer (global u32*). Must be large enough to hold all chunks per thread.
- *          Each thread writes CHUNK_SIZE_NUM_WORDS u32 values.
+ *          One count word, then OUTPUT_ENTRY_NUM_WORDS u32 values per emitted key.
  * @param k Input buffer (global const u32*) representing a single base private key (8 words, little-endian).
  */
 // ======================================================================================
@@ -1309,10 +1350,28 @@ __kernel void generateKeysKernel_grid(
             #endif // PROFILE_SKIP_SECOND_HASH160
             #endif // PROFILE_SKIP_HASH160
 
+            // === Hash the nested SegWit (P2SH-P2WPKH) redeem script ===
+            // OP_0 OP_PUSHBYTES_20 <compressed hash160>: the hash a 3... address of a BIP49 wallet carries. Computed
+            // here for both modes: compact mode probes the filter with it, and both modes write it into the entry,
+            // so the host never hashes a GPU key itself. The compressed chain's scratch is free at this point.
+            u32 ripemd_p2sh_p2wpkh_h[RIPEMD160_HASH_NUM_WORDS];
+            #if defined(PROFILE_SKIP_HASH160) || defined(PROFILE_SKIP_SECOND_HASH160)
+            // Both profiling stages leave this chain out as well (NO_HASH160 is EC arithmetic only); the slot is
+            // filled like the skipped ones above, so the filter/output path runs.
+            #pragma unroll
+            for (int w = 0; w < RIPEMD160_HASH_NUM_WORDS; w++) {
+                ripemd_p2sh_p2wpkh_h[w] = ripemd_compressed_h[w];
+            }
+            #else
+            p2sh_p2wpkh_script_hash160(
+                    ripemd_compressed_h, sha256_input_compressed, ripemd160_input_compressed, ripemd_p2sh_p2wpkh_h);
+            #endif
+
             // === Decide whether and where to emit this entry ===
             // Full-transfer mode: every work-item emits, densely at slot loop_index.
-            // Compact mode: emit only if the uncompressed OR compressed hash160 passes the Binary
-            //   Fuse 8 filter; the output slot is claimed atomically on the count word (r[0]).
+            // Compact mode: emit only if the uncompressed hash160, the compressed hash160 OR the nested
+            //   SegWit script hash passes the Binary Fuse filter; the output slot is claimed atomically
+            //   on the count word (r[0]).
             u32 slot;
             bool should_write;
             if (transfer_all != 0) {
@@ -1321,6 +1380,7 @@ __kernel void generateKeysKernel_grid(
             } else {
                 ulong key_uncompressed = fuse8_key_from_ripemd(ripemd_uncompressed_h);
                 ulong key_compressed   = fuse8_key_from_ripemd(ripemd_compressed_h);
+                ulong key_p2sh_p2wpkh  = fuse8_key_from_ripemd(ripemd_p2sh_p2wpkh_h);
                 // filter_type is a kernel uniform: identical for every work-item, so this branch
                 // is perfectly predicted and costs nothing. The fingerprint buffer is uploaded as
                 // bytes either way and reinterpreted here - fuse16 slots are 16-bit, and the meta
@@ -1331,12 +1391,16 @@ __kernel void generateKeysKernel_grid(
                     hit = fuse16_contains(
                                     fp16, fuse8_seed, fuse8_seg, fuse8_seg_mask, fuse8_seg_count_len, key_uncompressed)
                             || fuse16_contains(
-                                    fp16, fuse8_seed, fuse8_seg, fuse8_seg_mask, fuse8_seg_count_len, key_compressed);
+                                    fp16, fuse8_seed, fuse8_seg, fuse8_seg_mask, fuse8_seg_count_len, key_compressed)
+                            || fuse16_contains(
+                                    fp16, fuse8_seed, fuse8_seg, fuse8_seg_mask, fuse8_seg_count_len, key_p2sh_p2wpkh);
                 } else {
                     hit = fuse8_contains(
                                     fuse8_fp, fuse8_seed, fuse8_seg, fuse8_seg_mask, fuse8_seg_count_len, key_uncompressed)
                             || fuse8_contains(
-                                    fuse8_fp, fuse8_seed, fuse8_seg, fuse8_seg_mask, fuse8_seg_count_len, key_compressed);
+                                    fuse8_fp, fuse8_seed, fuse8_seg, fuse8_seg_mask, fuse8_seg_count_len, key_compressed)
+                            || fuse8_contains(
+                                    fuse8_fp, fuse8_seed, fuse8_seg, fuse8_seg_mask, fuse8_seg_count_len, key_p2sh_p2wpkh);
                 }
                 should_write = hit;
                 slot = 0;
@@ -1353,6 +1417,7 @@ __kernel void generateKeysKernel_grid(
                 copy_private_u32_array_global_u32(&r[r_offset + OUTPUT_ENTRY_OFFSET_Y],      y_bigEndian_local, CHUNK_SIZE_01_NUM_WORDS_BIG_ENDIAN_Y);
                 copy_private_u32_array_global_u32(&r[r_offset + OUTPUT_ENTRY_OFFSET_RIPEMD160_UNCOMPRESSED], ripemd_uncompressed_h, RIPEMD160_HASH_NUM_WORDS);
                 copy_private_u32_array_global_u32(&r[r_offset + OUTPUT_ENTRY_OFFSET_RIPEMD160_COMPRESSED], ripemd_compressed_h, RIPEMD160_HASH_NUM_WORDS);
+                copy_private_u32_array_global_u32(&r[r_offset + OUTPUT_ENTRY_OFFSET_RIPEMD160_P2SH_P2WPKH], ripemd_p2sh_p2wpkh_h, RIPEMD160_HASH_NUM_WORDS);
             }
         }
     }

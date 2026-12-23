@@ -60,7 +60,9 @@ public class BitHelper {
         }
         if (batchSizeInBits > OpenClKernelConstants.BIT_COUNT_FOR_MAX_CHUNKS_ARRAY) {
             throw new IllegalArgumentException("batchSizeInBits must be less than or equal to "
-                    + OpenClKernelConstants.BIT_COUNT_FOR_MAX_CHUNKS_ARRAY + ".");
+                    + OpenClKernelConstants.BIT_COUNT_FOR_MAX_CHUNKS_ARRAY + " but was " + batchSizeInBits
+                    + ": a grid of 2^" + batchSizeInBits + " output entries of "
+                    + OpenClKernelConstants.OUTPUT_ENTRY_SIZE_BYTES + " bytes does not fit one buffer.");
         }
     }
 }

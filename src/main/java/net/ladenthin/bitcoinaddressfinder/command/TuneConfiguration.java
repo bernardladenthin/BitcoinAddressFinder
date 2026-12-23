@@ -133,7 +133,7 @@ public class TuneConfiguration implements Runnable, Interruptable {
 
     /**
      * Rough host-heap cost of one candidate held on the host: an uncompressed and a compressed key
-     * encoding plus object headers. Deliberately approximate — it decides whether to warn, it does
+     * encoding, their hashes and object headers. Deliberately approximate — it decides whether to warn, it does
      * not predict.
      */
     private static final long ESTIMATED_HEAP_BYTES_PER_CANDIDATE = 200L;
@@ -245,7 +245,7 @@ public class TuneConfiguration implements Runnable, Interruptable {
      * @param keysPerWorkItem          the swept inner-loop count; inert for CPU producers
      * @param candidatesPerSecond      candidate keys per second through the full pipeline (measured)
      * @param addressesCheckedPerSecond address lookups per second reaching the consumer (measured);
-     *                                 two per candidate at full transfer, far fewer in compact mode
+     *                                 three per candidate at full transfer, far fewer in compact mode
      * @param elapsedSeconds           the actual measurement window, which may be short if interrupted
      * @param failure                  a short description when the arm did not run, otherwise {@code null}
      */
@@ -828,8 +828,8 @@ public class TuneConfiguration implements Runnable, Interruptable {
         } catch (Exception | OutOfMemoryError e) {
             // A grid that is too large for the device is an expected outcome, not a fatal one: the
             // sweep deliberately probes high batchSizeInBits values up to the framework cap
-            // BIT_COUNT_FOR_MAX_CHUNKS_ARRAY (24), whose output buffer scales as 2^bits (~1.8 GB at
-            // 24) and can exceed what a smaller card allocates. Such an arm must be recorded as
+            // BIT_COUNT_FOR_MAX_CHUNKS_ARRAY (23), whose output buffer scales as 2^bits (~1.07 GB at
+            // 23) and can exceed what a smaller card allocates. Such an arm must be recorded as
             // unusable and the sweep must continue to the next candidate.
             //
             // The device rejection surfaces as an OpenClCallFailedException — a RuntimeException carrying a
@@ -1634,7 +1634,7 @@ public class TuneConfiguration implements Runnable, Interruptable {
      * <h2>Edge of the list versus edge of the possible</h2>
      * Only the first is worth continuing past, and conflating them is what would make this useless.
      * {@code batchSizeInBits} tops out at {@link OpenClKernelConstants#BIT_COUNT_FOR_MAX_CHUNKS_ARRAY}
-     * (24), which the shipped candidate list already reaches, so a winner there is at the maximum
+     * (23), which the shipped candidate list already reaches, so a winner there is at the maximum
      * the framework supports rather than at a truncation — extending would only produce a rejected
      * arm, and flagging it would fire on most default runs until nobody read it any more.
      * {@code keysPerWorkItem} has its own hard bound: {@code OpenClTask} rejects a value above
@@ -1958,7 +1958,7 @@ public class TuneConfiguration implements Runnable, Interruptable {
      * transfers every candidate back to the host. The last of those is not merely wasteful: the
      * result reader then materialises {@code 2^batchSizeInBits} {@code PublicKeyBytes} per grid, and
      * a real sweep died with {@code OutOfMemoryError: Java heap space} at {@code batchSizeInBits=22}
-     * on a 15.4 GiB heap — below the shipped candidate list's maximum of 24.
+     * on a 15.4 GiB heap — below the shipped candidate list's maximum of 23.
      *
      * @param keyProducerId the key producer every discovered device draws from
      * @return the prototype every discovered device's template is copied from

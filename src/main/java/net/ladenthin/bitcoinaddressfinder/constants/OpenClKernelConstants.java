@@ -23,9 +23,10 @@ import java.nio.ByteOrder;
  * <p>Verified post-move byte-exact values (pinned by
  * {@code OpenClKernelConstantsTest}):
  * <ul>
- *   <li>{@link #CHUNK_SIZE_NUM_BYTES} = {@code 104}</li>
- *   <li>{@link #MAXIMUM_CHUNK_ELEMENTS} = {@code 20 648 881}</li>
- *   <li>{@link #BIT_COUNT_FOR_MAX_CHUNKS_ARRAY} = {@code 24}</li>
+ *   <li>{@link #CHUNK_SIZE_NUM_BYTES} = {@code 124}</li>
+ *   <li>{@link #OUTPUT_ENTRY_SIZE_BYTES} = {@code 128}</li>
+ *   <li>{@link #MAXIMUM_CHUNK_ELEMENTS} = {@code 16 777 214}</li>
+ *   <li>{@link #BIT_COUNT_FOR_MAX_CHUNKS_ARRAY} = {@code 23}</li>
  * </ul>
  *
  * <p>The expressions below are reproduced byte-for-byte from the original
@@ -210,6 +211,12 @@ public final class OpenClKernelConstants {
     public static final int CHUNK_SIZE_10_NUM_BYTES_RIPEMD160_UNCOMPRESSED = RIPEMD160_HASH_NUM_BYTES;
     /** Size of the compressed-key RIPEMD-160 slot inside an OpenCL result chunk (in bytes). */
     public static final int CHUNK_SIZE_11_NUM_BYTES_RIPEMD160_COMPRESSED = RIPEMD160_HASH_NUM_BYTES;
+    /**
+     * Size of the nested SegWit (P2SH-P2WPKH) script-hash slot inside an OpenCL result chunk (in bytes): the
+     * hash160 of the redeem script {@code OP_0 OP_PUSHBYTES_20 <compressed key hash>}. Every
+     * {@code 3…} address of a BIP49 wallet carries it.
+     */
+    public static final int CHUNK_SIZE_12_NUM_BYTES_RIPEMD160_P2SH_P2WPKH = RIPEMD160_HASH_NUM_BYTES;
 
     // ==== Offsets Within a Chunk ====
     /** Byte offset of the X coordinate inside a chunk. */
@@ -223,9 +230,12 @@ public final class OpenClKernelConstants {
     /** Byte offset of the compressed-key RIPEMD-160 inside a chunk. */
     public static final int CHUNK_OFFSET_11_NUM_BYTES_RIPEMD160_COMPRESSED =
             CHUNK_OFFSET_10_NUM_BYTES_RIPEMD160_UNCOMPRESSED + CHUNK_SIZE_10_NUM_BYTES_RIPEMD160_UNCOMPRESSED;
+    /** Byte offset of the nested SegWit (P2SH-P2WPKH) script hash inside a chunk. */
+    public static final int CHUNK_OFFSET_12_NUM_BYTES_RIPEMD160_P2SH_P2WPKH =
+            CHUNK_OFFSET_11_NUM_BYTES_RIPEMD160_COMPRESSED + CHUNK_SIZE_11_NUM_BYTES_RIPEMD160_COMPRESSED;
     /** Byte offset just past the end of a chunk (equals the chunk size). */
     public static final int CHUNK_OFFSET_99_NUM_BYTES_END_OF_CHUNK =
-            CHUNK_OFFSET_11_NUM_BYTES_RIPEMD160_COMPRESSED + CHUNK_SIZE_11_NUM_BYTES_RIPEMD160_COMPRESSED;
+            CHUNK_OFFSET_12_NUM_BYTES_RIPEMD160_P2SH_P2WPKH + CHUNK_SIZE_12_NUM_BYTES_RIPEMD160_P2SH_P2WPKH;
 
     // ==== Total Chunk Size ====
     /** Total size of one OpenCL result chunk in bytes. */
@@ -237,16 +247,21 @@ public final class OpenClKernelConstants {
     // SYNCHRONIZED WITH OpenCL CONSTANTS — see the GPU kernel.
     //
     // There is a SINGLE physical output layout, used unchanged by every kernel launch.
-    // The buffer begins with a 4-byte unsigned count word, followed by fixed-stride
-    // entries of OUTPUT_ENTRY_SIZE_BYTES (108) each:
+    // The buffer begins with a header of one entry's size, whose first word is the unsigned
+    // count (the rest is padding), followed by fixed-stride entries of OUTPUT_ENTRY_SIZE_BYTES
+    // (128) each. The header takes a whole stride so that every entry starts on a 128-byte
+    // boundary: OpenCL aligns a buffer to at least 128 bytes, so an entry then lies in one
+    // 128-byte cache line (two of 64), and the count word every hit increments atomically
+    // shares its line with no entry. Behind a 4-byte header every entry lay across two lines.
     //
-    //   byte 0                         : [count : u32]          (the leading header word)
+    //   byte 0                         : [count : u32][padding : 124]
     //   byte OUTPUT_HEADER_SIZE_BYTES  : entry[0]
     //     + OUTPUT_ENTRY_INDEX_BYTE_OFFSET (= 0)  : [work_item_index : u32]
     //     + OUTPUT_ENTRY_X_BYTE_OFFSET     (= 4)  : [X : 32 bytes big-endian]
     //     + OUTPUT_ENTRY_Y_BYTE_OFFSET     (= 36) : [Y : 32 bytes big-endian]
     //     + OUTPUT_ENTRY_HASH160_UNCOMPRESSED_BYTE_OFFSET (= 68) : [hash160 uncompressed : 20]
     //     + OUTPUT_ENTRY_HASH160_COMPRESSED_BYTE_OFFSET   (= 88) : [hash160 compressed   : 20]
+    //     + OUTPUT_ENTRY_HASH160_P2SH_P2WPKH_BYTE_OFFSET  (= 108): [hash160 P2SH-P2WPKH  : 20]
     //   byte OUTPUT_HEADER_SIZE_BYTES + OUTPUT_ENTRY_SIZE_BYTES : entry[1]
     //   ... and so on.
     //
@@ -277,12 +292,6 @@ public final class OpenClKernelConstants {
     // and in how the count is produced (constant vs atomic).
 
     /**
-     * Size in bytes of the leading unsigned count word present in every GPU output buffer.
-     * One {@code u32}.
-     */
-    public static final int OUTPUT_HEADER_SIZE_BYTES = U32_NUM_BYTES; // 4
-
-    /**
      * Count-word value (written as an unsigned {@code u32} on the GPU) that flags
      * full-transfer mode. Stored here as the signed {@code int} {@code 0xFFFFFFFF}
      * (which is {@code -1}); compare against the buffer's count word read as an {@code int}.
@@ -302,6 +311,9 @@ public final class OpenClKernelConstants {
     /** Size of the compressed-key RIPEMD-160 slot inside an output entry. */
     public static final int OUTPUT_ENTRY_HASH160_COMPRESSED_SIZE_BYTES =
             CHUNK_SIZE_11_NUM_BYTES_RIPEMD160_COMPRESSED; // 20
+    /** Size of the nested SegWit (P2SH-P2WPKH) script-hash slot inside an output entry. */
+    public static final int OUTPUT_ENTRY_HASH160_P2SH_P2WPKH_SIZE_BYTES =
+            CHUNK_SIZE_12_NUM_BYTES_RIPEMD160_P2SH_P2WPKH; // 20
 
     // ==== Offsets within an output entry (each = previous offset + previous size) ====
     /** Byte offset of the work-item index field inside an output entry. */
@@ -316,20 +328,35 @@ public final class OpenClKernelConstants {
     /** Byte offset of the compressed-key RIPEMD-160 hash inside an output entry. */
     public static final int OUTPUT_ENTRY_HASH160_COMPRESSED_BYTE_OFFSET =
             OUTPUT_ENTRY_HASH160_UNCOMPRESSED_BYTE_OFFSET + OUTPUT_ENTRY_HASH160_UNCOMPRESSED_SIZE_BYTES;
+    /** Byte offset of the nested SegWit (P2SH-P2WPKH) script hash inside an output entry. */
+    public static final int OUTPUT_ENTRY_HASH160_P2SH_P2WPKH_BYTE_OFFSET =
+            OUTPUT_ENTRY_HASH160_COMPRESSED_BYTE_OFFSET + OUTPUT_ENTRY_HASH160_COMPRESSED_SIZE_BYTES;
     /** Byte offset just past the end of an output entry (equals the entry size). */
     public static final int OUTPUT_ENTRY_END_BYTE_OFFSET =
-            OUTPUT_ENTRY_HASH160_COMPRESSED_BYTE_OFFSET + OUTPUT_ENTRY_HASH160_COMPRESSED_SIZE_BYTES;
+            OUTPUT_ENTRY_HASH160_P2SH_P2WPKH_BYTE_OFFSET + OUTPUT_ENTRY_HASH160_P2SH_P2WPKH_SIZE_BYTES;
 
     /**
      * Total size in bytes of one output entry (the single, unified stride used by both
      * full-transfer and compact modes):
-     * {@code [work_item_index:4][X:32][Y:32][hash160_uncompressed:20][hash160_compressed:20]}.
+     * {@code [work_item_index:4][X:32][Y:32][hash160_uncompressed:20][hash160_compressed:20]
+     * [hash160_p2sh_p2wpkh:20]}.
+     *
+     * <p>The last slot holds the nested SegWit script hash. It brought the entry from 108 to a power of two of
+     * 128 bytes and lowered {@link #BIT_COUNT_FOR_MAX_CHUNKS_ARRAY} from 24 to 23 (2<sup>24</sup> entries of
+     * 128 bytes plus the header exceed {@link Integer#MAX_VALUE} bytes).
      *
      * <p>Derived as the running offset past the last field
      * ({@link #OUTPUT_ENTRY_END_BYTE_OFFSET}), exactly like {@link #CHUNK_SIZE_NUM_BYTES} is
      * derived from {@link #CHUNK_OFFSET_99_NUM_BYTES_END_OF_CHUNK}.
      */
-    public static final int OUTPUT_ENTRY_SIZE_BYTES = OUTPUT_ENTRY_END_BYTE_OFFSET; // 108
+    public static final int OUTPUT_ENTRY_SIZE_BYTES = OUTPUT_ENTRY_END_BYTE_OFFSET; // 128
+
+    /**
+     * Size in bytes of the header every GPU output buffer starts with: the unsigned count word
+     * ({@code u32}) and padding up to one {@link #OUTPUT_ENTRY_SIZE_BYTES}, so that every entry behind it
+     * starts on a boundary of its own size.
+     */
+    public static final int OUTPUT_HEADER_SIZE_BYTES = OUTPUT_ENTRY_SIZE_BYTES; // 128
 
     // ==== Derived array-capacity bound (was in PublicKeyBytes outside the SYNCHRONIZED block) ====
     /**
@@ -338,7 +365,7 @@ public final class OpenClKernelConstants {
      *
      * <p>The destination buffer is always {@link #OUTPUT_HEADER_SIZE_BYTES} +
      * {@code N} &#x00d7; {@link #OUTPUT_ENTRY_SIZE_BYTES}, so the bound subtracts the
-     * leading header word before dividing by the single (unified) per-entry stride,
+     * leading header before dividing by the single (unified) per-entry stride,
      * ensuring the buffer length never surpasses Java's maximum addressable byte index.
      */
     public static final int MAXIMUM_CHUNK_ELEMENTS =

@@ -32,7 +32,7 @@ public class OpenCLGridResultTest {
         }
     }
 
-    /** Builds a full-transfer unified output buffer (sentinel header + dense 108-byte entries). */
+    /** Builds a full-transfer unified output buffer (sentinel header + dense 128-byte entries). */
     private static ByteBuffer buildFullTransferBuffer(byte[][] xs, byte[][] ys, byte[][] hus, byte[][] hcs) {
         int workSize = xs.length;
         int[] indices = new int[workSize];
@@ -269,8 +269,8 @@ public class OpenCLGridResultTest {
 
     @Test
     public void getPublicKeyFromByteBufferXY_offsetShiftedByHeaderAndIndex() {
-        // arrange — distinctive first X byte; the count word (bytes 0..3) and the work_item_index
-        // (bytes 4..7) precede the X coordinate, so X[0] must be read from byte 8.
+        // arrange — distinctive first X byte; the header (bytes 0..127) and the work_item_index
+        // (bytes 128..131) precede the X coordinate, so X[0] must be read from byte 132.
         byte[] x0 = new byte[32];
         x0[0] = (byte) 0xAB;
         byte[] y0 = filled(32, 0x01);
@@ -280,14 +280,74 @@ public class OpenCLGridResultTest {
                 buildFullTransferBuffer(new byte[][] {x0}, new byte[][] {y0}, new byte[][] {hu0}, new byte[][] {hc0});
         OpenCLGridResult gridResult = new OpenCLGridResult(BigInteger.valueOf(5), 1, buffer);
 
-        // assert the buffer really places X[0] at byte 8 (header 4 + index 4)
-        assertThat(buffer.get(8), is(equalTo((byte) 0xAB)));
+        // assert the buffer really places X[0] at byte 132 (header 128 + index 4)
+        assertThat(buffer.get(132), is(equalTo((byte) 0xAB)));
 
         // act
         PublicKeyBytes[] keys = gridResult.getPublicKeyBytes();
 
-        // assert — uncompressed is 0x04 then X then Y, so uncompressed[1] is X[0] read from byte 8
+        // assert — uncompressed is 0x04 then X then Y, so uncompressed[1] is X[0] read from byte 132
         assertThat(keys[0].getUncompressed()[1], is(equalTo((byte) 0xAB)));
+    }
+    // </editor-fold>
+
+    // <editor-fold defaultstate="collapsed" desc="getPublicKeyBytes — nested SegWit script hash slot">
+    @Test
+    public void getPublicKeyBytes_p2shP2wpkhScriptHash_isTheKernelsHashAsItIs() {
+        // arrange — a marker no CPU hash of these fillers can produce: the value must be the slot's
+        byte[] p2shP2wpkhScriptHash = filled(20, 0x5A);
+        ByteBuffer buffer = buildFullTransferBuffer(
+                new byte[][] {filled(32, 0x11)},
+                new byte[][] {filled(32, 0x22)},
+                new byte[][] {filled(20, 0x33)},
+                new byte[][] {filled(20, 0x44)});
+        putBytes(
+                buffer,
+                OpenClKernelConstants.OUTPUT_HEADER_SIZE_BYTES
+                        + OpenClKernelConstants.OUTPUT_ENTRY_HASH160_P2SH_P2WPKH_BYTE_OFFSET,
+                p2shP2wpkhScriptHash);
+        OpenCLGridResult gridResult = new OpenCLGridResult(BigInteger.valueOf(1000), 1, buffer);
+
+        // act
+        PublicKeyBytes[] keys = gridResult.getPublicKeyBytes();
+
+        // assert
+        assertThat(keys[0].getP2shP2wpkhScriptHash(), is(equalTo(p2shP2wpkhScriptHash)));
+    }
+
+    @Test
+    public void getPublicKeyBytes_compactModeP2shP2wpkhScriptHash_readsEachEntrysOwnSlot() {
+        // arrange — two compact entries out of order, each with its own marker
+        byte[] firstHash = filled(20, 0x5A);
+        byte[] secondHash = filled(20, 0x6B);
+        ByteBuffer buffer = buildCompactBuffer(
+                2,
+                new int[] {7, 3},
+                new byte[][] {filled(32, 0x11), filled(32, 0x55)},
+                new byte[][] {filled(32, 0x22), filled(32, 0x66)},
+                new byte[][] {filled(20, 0x33), filled(20, 0x77)},
+                new byte[][] {filled(20, 0x44), filled(20, (byte) 0x88)});
+        putBytes(
+                buffer,
+                OpenClKernelConstants.OUTPUT_HEADER_SIZE_BYTES
+                        + OpenClKernelConstants.OUTPUT_ENTRY_HASH160_P2SH_P2WPKH_BYTE_OFFSET,
+                firstHash);
+        putBytes(
+                buffer,
+                OpenClKernelConstants.OUTPUT_HEADER_SIZE_BYTES
+                        + OpenClKernelConstants.OUTPUT_ENTRY_SIZE_BYTES
+                        + OpenClKernelConstants.OUTPUT_ENTRY_HASH160_P2SH_P2WPKH_BYTE_OFFSET,
+                secondHash);
+        OpenCLGridResult gridResult = new OpenCLGridResult(BigInteger.valueOf(1000), 16, buffer);
+
+        // act
+        PublicKeyBytes[] keys = gridResult.getPublicKeyBytes();
+
+        // assert
+        assertThat(keys[0].getSecretKey(), is(equalTo(BigInteger.valueOf(1007))));
+        assertThat(keys[0].getP2shP2wpkhScriptHash(), is(equalTo(firstHash)));
+        assertThat(keys[1].getSecretKey(), is(equalTo(BigInteger.valueOf(1003))));
+        assertThat(keys[1].getP2shP2wpkhScriptHash(), is(equalTo(secondHash)));
     }
     // </editor-fold>
 

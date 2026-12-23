@@ -23,6 +23,13 @@ public class Statistics {
     public static final int ONE_SECOND_IN_MILLISECONDS = 1000;
 
     /**
+     * Address lookups one candidate key stands for: the hash160 of its uncompressed public key ({@code 1…}), of its
+     * compressed public key ({@code 1…}, {@code bc1q…}), and of the redeem script a nested SegWit address
+     * ({@code 3…}, P2SH-P2WPKH) carries.
+     */
+    public static final int LOOKUPS_PER_CANDIDATE = 3;
+
+    /**
      * Builds the periodic human-readable statistics line logged by the consumer.
      *
      * <p>The {@code Checked … keys} figure is the lifetime total; the keys/second and keys/minute
@@ -278,14 +285,14 @@ public class Statistics {
 
     /**
      * Describes how much the GPU pre-filter removed before LMDB, as the share of the potential
-     * hash160 lookups (two per generated candidate) that never reached the consumer.
+     * hash160 lookups ({@link #LOOKUPS_PER_CANDIDATE} per generated candidate) that never reached the consumer.
      *
      * @param generatedPerSecond candidate-generation rate
      * @param lookupsPerSecond    LMDB-lookup rate (post-filter)
      * @return {@code ", NN.N% pre-filtered"}, or an empty string when there is not yet enough data
      */
     private static String describeFilterEffect(double generatedPerSecond, double lookupsPerSecond) {
-        double potentialLookups = generatedPerSecond * 2.0; // compressed + uncompressed per candidate
+        double potentialLookups = generatedPerSecond * LOOKUPS_PER_CANDIDATE;
         // Report only once candidates are generated and some (but not all) survive to LMDB. The
         // second test also covers the no-generation case (potentialLookups == 0, so any lookup rate
         // is >= it) and the full-transfer case (lookups reach the full potential, nothing filtered),

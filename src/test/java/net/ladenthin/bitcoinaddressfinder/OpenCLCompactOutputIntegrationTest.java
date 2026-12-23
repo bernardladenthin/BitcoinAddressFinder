@@ -189,7 +189,7 @@ public class OpenCLCompactOutputIntegrationTest {
         BinaryFuse8AddressPresence presence = BinaryFuse8AddressPresence.populateFrom(iterableOf(filterEntries));
 
         // CPU oracle: derive every work-item on the host and predict the EXACT set the kernel must
-        // emit. The kernel flags a work-item when contains(uncompressed) || contains(compressed),
+        // emit. The kernel flags a work-item when one of its three hashes passes,
         // so the same predicate against the same filter yields the K true hits PLUS any Binary
         // Fuse 8 false positives (~1/256 per lookup) among the other work-items. Because the GPU
         // runs that identical filter (key-extraction + hash parity pinned by Fuse8GpuHashParityTest),
@@ -200,7 +200,8 @@ public class OpenCLCompactOutputIntegrationTest {
             BigInteger secret = SECRET_BASE.add(BigInteger.valueOf(i));
             PublicKeyBytes pkb = PublicKeyBytes.fromPrivate(secret);
             boolean hit = presence.containsAddress(ByteBuffer.wrap(pkb.getUncompressedKeyHash()))
-                    || presence.containsAddress(ByteBuffer.wrap(pkb.getCompressedKeyHash()));
+                    || presence.containsAddress(ByteBuffer.wrap(pkb.getCompressedKeyHash()))
+                    || presence.containsAddress(ByteBuffer.wrap(pkb.getP2shP2wpkhScriptHash()));
             if (hit) {
                 expectedHitSecrets.add(secret);
             }

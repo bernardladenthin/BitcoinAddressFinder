@@ -16,18 +16,21 @@ package net.ladenthin.bitcoinaddressfinder.configuration;
  */
 public enum KernelProfileStage {
 
-    /** The complete kernel: EC point generation + both (uncompressed and compressed) hash160 chains. */
+    /**
+     * The complete kernel: EC point generation + all three hash160 chains (uncompressed key, compressed key, and the
+     * nested SegWit script hash of the compressed key).
+     */
     FULL,
 
     /**
-     * EC point generation + a single hash160 chain (the compressed chain is skipped and its slot is
-     * filled from the uncompressed hash). Isolates the cost of one hash160 chain when diffed against
+     * EC point generation + a single hash160 chain (the compressed and the nested SegWit chain are skipped and their
+     * slots are filled from the uncompressed hash). Isolates the cost of the other two chains when diffed against
      * {@link #FULL}.
      */
     ONE_HASH160,
 
     /**
-     * EC point generation only; both hash160 chains are skipped and their slots are filled from the
+     * EC point generation only; all hash160 chains are skipped and their slots are filled from the
      * public-key X coordinate (so the EC result stays live and the filter/output path still runs).
      * Isolates the EC arithmetic cost.
      */

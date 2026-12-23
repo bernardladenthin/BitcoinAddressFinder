@@ -30,11 +30,11 @@ public class CKeyProducerJava {
     public int privateKeyMaxNumBits = Secp256k1Constants.PRIVATE_KEY_MAX_NUM_BITS;
 
     /**
-     * Maximum allowed work size (number of secrets to generate) &mdash; {@code 2^24 = 16 777 216}.
+     * Maximum allowed work size (number of secrets to generate) &mdash; {@code 2^23 = 8 388 608}.
      *
      * <p>The bound comes from {@link OpenClKernelConstants#BIT_COUNT_FOR_MAX_CHUNKS_ARRAY},
      * which encodes Java's array-size cap for the GPU result buffer given the
-     * 104-byte OpenCL chunk size. Reading from the constants leaf keeps the
+     * 128-byte OpenCL output entry. Reading from the constants leaf keeps the
      * configuration layer free of producer-class dependencies.
      */
     public int maxWorkSize = 1 << OpenClKernelConstants.BIT_COUNT_FOR_MAX_CHUNKS_ARRAY;

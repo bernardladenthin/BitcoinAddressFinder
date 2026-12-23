@@ -52,6 +52,7 @@ import net.ladenthin.bitcoinaddressfinder.statistics.SlidingWindowRate;
 import net.ladenthin.bitcoinaddressfinder.statistics.Statistics;
 import net.ladenthin.bitcoinaddressfinder.util.KeyUtility;
 import org.apache.commons.codec.binary.Hex;
+import org.bitcoinj.base.LegacyAddress;
 import org.bitcoinj.base.ScriptType;
 import org.bitcoinj.crypto.ECKey;
 import org.jspecify.annotations.Nullable;
@@ -512,8 +513,9 @@ public class ConsumerJava implements Consumer {
     /**
      * Returns the running total of address lookups performed by this consumer.
      *
-     * <p>One <em>address</em>, not one candidate key: the scan checks both the compressed and the
-     * uncompressed hash160 of every key, so a saturated pipeline advances this by two per candidate.
+     * <p>One <em>address</em>, not one candidate key: the scan checks the uncompressed and the compressed
+     * hash160 and the nested SegWit script hash of every key, so a saturated pipeline advances this by
+     * {@link Statistics#LOOKUPS_PER_CANDIDATE} per candidate.
      * Exposed so the {@code TuneConfiguration} command can read net throughput from the same
      * odometer the statistics line renders, rather than introducing a parallel counter that could
      * disagree with the log.
@@ -865,6 +867,10 @@ public class ConsumerJava implements Consumer {
             byte[] hash160Compressed = publicKeyBytes.getCompressedKeyHash();
             boolean containsAddressCompressed = containsAddress(threadLocalReuseableByteBuffer, hash160Compressed);
 
+            // The third hash: a nested SegWit (3…) address carries the hash of a redeem script, not of the key.
+            byte[] p2shP2wpkhScriptHash = publicKeyBytes.getP2shP2wpkhScriptHash();
+            boolean containsAddressP2shP2wpkh = containsAddress(threadLocalReuseableByteBuffer, p2shP2wpkhScriptHash);
+
             if (consumerJava.runtimePublicKeyCalculationCheck) {
                 publicKeyBytes.runtimePublicKeyCalculationCheck();
             }
@@ -889,6 +895,27 @@ public class ConsumerJava implements Consumer {
                 String hitMessageCompressed = HIT_PREFIX + keyUtility.createKeyDetails(ecKeyCompressed);
                 LOGGER.info(hitMessageCompressed);
                 batchHits.add(toHit(publicKeyBytes, hash160Compressed, ecKeyCompressed, true, false));
+            }
+
+            if (containsAddressP2shP2wpkh) {
+                // immediately log the secret
+                safeLog(publicKeyBytes, hash160Uncompressed, hash160Compressed);
+                LOGGER.info(HIT_SAFE_PREFIX + "p2shP2wpkhScriptHash: " + Hex.encodeHexString(p2shP2wpkhScriptHash));
+                hits.incrementAndGet();
+                ECKey ecKeyCompressed = ECKey.fromPrivateAndPrecalculatedPublic(
+                        publicKeyBytes.getSecretKey().toByteArray(), publicKeyBytes.getCompressed());
+                String p2shP2wpkhAddress = LegacyAddress.fromScriptHash(keyUtility.network(), p2shP2wpkhScriptHash)
+                        .toString();
+                String hitMessageP2shP2wpkh = HIT_PREFIX + "P2SH-P2WPKH address: [" + p2shP2wpkhAddress + "] "
+                        + "scriptHashHex: [" + Hex.encodeHexString(p2shP2wpkhScriptHash) + "] "
+                        + keyUtility.createKeyDetails(ecKeyCompressed);
+                LOGGER.info(hitMessageP2shP2wpkh);
+                batchHits.add(new Hit(
+                        publicKeyBytes.getSecretKey(),
+                        Hex.encodeHexString(p2shP2wpkhScriptHash),
+                        p2shP2wpkhAddress,
+                        true,
+                        false));
             }
 
             if (consumerJava.enableVanity) {
@@ -922,7 +949,7 @@ public class ConsumerJava implements Consumer {
                 }
             }
 
-            if (!containsAddressUncompressed && !containsAddressCompressed) {
+            if (!containsAddressUncompressed && !containsAddressCompressed && !containsAddressP2shP2wpkh) {
                 if (LOGGER.isTraceEnabled()) {
                     ECKey ecKeyUncompressed = ECKey.fromPrivateAndPrecalculatedPublic(
                             publicKeyBytes.getSecretKey().toByteArray(), publicKeyBytes.getUncompressed());

@@ -44,6 +44,7 @@ import net.ladenthin.bitcoinaddressfinder.configuration.CProducerJava;
 import net.ladenthin.bitcoinaddressfinder.configuration.CProducerOpenCL;
 import net.ladenthin.bitcoinaddressfinder.configuration.CTuneConfiguration;
 import net.ladenthin.bitcoinaddressfinder.configuration.GpuFilterType;
+import net.ladenthin.bitcoinaddressfinder.constants.OpenClKernelConstants;
 import net.ladenthin.bitcoinaddressfinder.keyproducer.KeyProducerIdUnknownException;
 import net.ladenthin.bitcoinaddressfinder.opencl.OpenCLDevice;
 import net.ladenthin.bitcoinaddressfinder.opencl.OpenCLDeviceSelection;
@@ -1056,17 +1057,18 @@ public class TuneConfigurationTest extends LMDBBase {
     /**
      * The distinction that keeps this from becoming noise: <b>the edge of your list</b> is worth
      * continuing past, <b>the edge of what the framework supports</b> is not. A winner at
-     * {@code batchSizeInBits=24} is at {@code BIT_COUNT_FOR_MAX_CHUNKS_ARRAY} and there is nothing
+     * {@code BIT_COUNT_FOR_MAX_CHUNKS_ARRAY} (23) has nothing
      * above it — extending would produce a rejected arm, and warning about it would fire on most
      * default runs, which is how a warning stops being read.
      */
     @Test
     public void nextExtensionArm_winnerAtTheFrameworkMaximum_doesNotContinue() {
+        final int cap = OpenClKernelConstants.BIT_COUNT_FOR_MAX_CHUNKS_ARRAY;
         TuneConfiguration.ArmResult winner =
-                new TuneConfiguration.ArmResult(24, 2048, 110_725_506.61d, 1_727_398.44d, 20.0d, null);
+                new TuneConfiguration.ArmResult(cap, 2048, 110_725_506.61d, 1_727_398.44d, 20.0d, null);
 
         // at the largest swept batch size AND at the framework cap, and kpwi is inside its range
-        assertThat(TuneConfiguration.nextExtensionArm(winner, 4096, 24, true), is(nullValue()));
+        assertThat(TuneConfiguration.nextExtensionArm(winner, 4096, cap, true), is(nullValue()));
     }
 
     /**
@@ -1096,8 +1098,13 @@ public class TuneConfigurationTest extends LMDBBase {
      */
     @Test
     public void winnerBoundaryNote_winnerAtTheFrameworkMaximum_saysItIsTheMaximumNotATruncatedSweep() {
-        String note = TuneConfiguration.winnerBoundaryNote(
-                new TuneConfiguration.ArmResult(24, 2048, 110_725_506.61d, 1_727_398.44d, 20.0d, null));
+        String note = TuneConfiguration.winnerBoundaryNote(new TuneConfiguration.ArmResult(
+                OpenClKernelConstants.BIT_COUNT_FOR_MAX_CHUNKS_ARRAY,
+                2048,
+                110_725_506.61d,
+                1_727_398.44d,
+                20.0d,
+                null));
 
         assertThat(note, containsString("framework maximum"));
         assertThat(note, not(containsString("truncated")));

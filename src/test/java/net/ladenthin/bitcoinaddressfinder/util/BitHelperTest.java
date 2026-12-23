@@ -59,10 +59,16 @@ public class BitHelperTest {
         BitHelper bitHelper = new BitHelper();
 
         // act, assert
-        assertThrows(
+        IllegalArgumentException exception = assertThrows(
                 IllegalArgumentException.class,
                 () -> bitHelper.assertBatchSizeInBitsIsInRange(
                         OpenClKernelConstants.BIT_COUNT_FOR_MAX_CHUNKS_ARRAY + 1));
+
+        // assert — a configuration tuned when the maximum was 24 must learn both numbers from the message
+        assertThat(
+                exception.getMessage(),
+                is(equalTo("batchSizeInBits must be less than or equal to 23 but was 24: a grid of 2^24 output entries"
+                        + " of 128 bytes does not fit one buffer.")));
     }
 
     @ParameterizedTest

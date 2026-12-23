@@ -115,6 +115,7 @@ public class OpenClKernelConstantsTest {
         assertThat(OpenClKernelConstants.CHUNK_SIZE_01_NUM_BYTES_BIG_ENDIAN_Y, is(32));
         assertThat(OpenClKernelConstants.CHUNK_SIZE_10_NUM_BYTES_RIPEMD160_UNCOMPRESSED, is(20));
         assertThat(OpenClKernelConstants.CHUNK_SIZE_11_NUM_BYTES_RIPEMD160_COMPRESSED, is(20));
+        assertThat(OpenClKernelConstants.CHUNK_SIZE_12_NUM_BYTES_RIPEMD160_P2SH_P2WPKH, is(20));
     }
 
     @Test
@@ -123,17 +124,18 @@ public class OpenClKernelConstantsTest {
         assertThat(OpenClKernelConstants.CHUNK_OFFSET_01_NUM_BYTES_BIG_ENDIAN_Y, is(32));
         assertThat(OpenClKernelConstants.CHUNK_OFFSET_10_NUM_BYTES_RIPEMD160_UNCOMPRESSED, is(64));
         assertThat(OpenClKernelConstants.CHUNK_OFFSET_11_NUM_BYTES_RIPEMD160_COMPRESSED, is(84));
-        assertThat(OpenClKernelConstants.CHUNK_OFFSET_99_NUM_BYTES_END_OF_CHUNK, is(104));
-        assertThat(OpenClKernelConstants.CHUNK_SIZE_NUM_BYTES, is(104));
+        assertThat(OpenClKernelConstants.CHUNK_OFFSET_12_NUM_BYTES_RIPEMD160_P2SH_P2WPKH, is(104));
+        assertThat(OpenClKernelConstants.CHUNK_OFFSET_99_NUM_BYTES_END_OF_CHUNK, is(124));
+        assertThat(OpenClKernelConstants.CHUNK_SIZE_NUM_BYTES, is(124));
     }
 
     @Test
     public void byteExact_derivedArrayCapacityBounds() {
-        // Bound derived from the unified 108-byte entry stride minus the 4-byte header word.
-        assertThat(OpenClKernelConstants.MAXIMUM_CHUNK_ELEMENTS, is(19_884_107));
-        // BIT_COUNT must remain 24 (the grid-size cap used across the project); the unified
-        // stride does not change it.
-        assertThat(OpenClKernelConstants.BIT_COUNT_FOR_MAX_CHUNKS_ARRAY, is(24));
+        // Bound derived from the unified 128-byte entry stride minus the header, which takes one stride.
+        assertThat(OpenClKernelConstants.MAXIMUM_CHUNK_ELEMENTS, is(16_777_214));
+        // The nested SegWit hash slot grew the entry from 108 to 128 bytes: 2^24 entries plus the
+        // header no longer fit Integer.MAX_VALUE bytes, so the grid-size cap is 23 (was 24).
+        assertThat(OpenClKernelConstants.BIT_COUNT_FOR_MAX_CHUNKS_ARRAY, is(23));
     }
 
     @Test
@@ -145,7 +147,7 @@ public class OpenClKernelConstantsTest {
 
     @Test
     public void byteExact_unifiedOutputBufferFormat() {
-        assertThat(OpenClKernelConstants.OUTPUT_HEADER_SIZE_BYTES, is(4));
+        assertThat(OpenClKernelConstants.OUTPUT_HEADER_SIZE_BYTES, is(128));
         assertThat(OpenClKernelConstants.OUTPUT_COUNT_FULL_TRANSFER_SENTINEL, is(0xFFFF_FFFF));
         // field sizes
         assertThat(OpenClKernelConstants.OUTPUT_ENTRY_INDEX_SIZE_BYTES, is(4));
@@ -153,13 +155,27 @@ public class OpenClKernelConstantsTest {
         assertThat(OpenClKernelConstants.OUTPUT_ENTRY_Y_SIZE_BYTES, is(32));
         assertThat(OpenClKernelConstants.OUTPUT_ENTRY_HASH160_UNCOMPRESSED_SIZE_BYTES, is(20));
         assertThat(OpenClKernelConstants.OUTPUT_ENTRY_HASH160_COMPRESSED_SIZE_BYTES, is(20));
+        assertThat(OpenClKernelConstants.OUTPUT_ENTRY_HASH160_P2SH_P2WPKH_SIZE_BYTES, is(20));
         // offsets (each = previous offset + previous size)
         assertThat(OpenClKernelConstants.OUTPUT_ENTRY_INDEX_BYTE_OFFSET, is(0));
         assertThat(OpenClKernelConstants.OUTPUT_ENTRY_X_BYTE_OFFSET, is(4));
         assertThat(OpenClKernelConstants.OUTPUT_ENTRY_Y_BYTE_OFFSET, is(36));
         assertThat(OpenClKernelConstants.OUTPUT_ENTRY_HASH160_UNCOMPRESSED_BYTE_OFFSET, is(68));
         assertThat(OpenClKernelConstants.OUTPUT_ENTRY_HASH160_COMPRESSED_BYTE_OFFSET, is(88));
-        assertThat(OpenClKernelConstants.OUTPUT_ENTRY_END_BYTE_OFFSET, is(108));
-        assertThat(OpenClKernelConstants.OUTPUT_ENTRY_SIZE_BYTES, is(108));
+        assertThat(OpenClKernelConstants.OUTPUT_ENTRY_HASH160_P2SH_P2WPKH_BYTE_OFFSET, is(108));
+        assertThat(OpenClKernelConstants.OUTPUT_ENTRY_END_BYTE_OFFSET, is(128));
+        assertThat(OpenClKernelConstants.OUTPUT_ENTRY_SIZE_BYTES, is(128));
+    }
+
+    /**
+     * Every entry has to start on a 128-byte boundary of the buffer. OpenCL aligns a buffer to at least 128 bytes
+     * ({@code CL_DEVICE_MEM_BASE_ADDR_ALIGN} is at least 1024 bits on a full-profile device), so an aligned entry
+     * lies in one 128-byte cache line; behind a header of 4 bytes, as it once was, every entry lay across two.
+     */
+    @Test
+    public void outputEntries_startOnA128ByteBoundary() {
+        final int alignment = 128;
+        assertThat(OpenClKernelConstants.OUTPUT_HEADER_SIZE_BYTES % alignment, is(0));
+        assertThat(OpenClKernelConstants.OUTPUT_ENTRY_SIZE_BYTES % alignment, is(0));
     }
 }
