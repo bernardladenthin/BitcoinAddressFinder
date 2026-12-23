@@ -47,6 +47,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   stays a pull request of its own), on Saturday, so a week of updates is one merge and one run of
   the pipeline on `main`. `common/check-dependabot` in `repository-checks` holds the file to that
   rule, and every action and reusable workflow of bernardladenthin/actions is pinned at v1.2.1.
+- **bernardladenthin/actions v1.2.4.** Every action and reusable workflow of it is pinned at v1.2.4
+  (from v1.2.3). Its `.gitattributes` template checks batch files (`*.bat`, `*.cmd`) out with CRLF, because
+  cmd.exe can miss a label in a file with LF line ends; the repository still stores them with LF.
 - **bernardladenthin/actions v1.2.3.** Every action and reusable workflow of it is pinned at v1.2.3
   (from v1.2.2), a release of newer pins only: actions/setup-java v6.3.0 in its composite actions,
   github/codeql-action v4.39.4 and google/osv-scanner-action v2.7.1 in its reusable workflows, and
