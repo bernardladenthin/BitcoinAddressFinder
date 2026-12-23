@@ -2,21 +2,21 @@
   "format": 1,
   "notices": [
     {
-      "directory": "Java-WebSocket-1.6.0",
+      "directory": "Java-WebSocket-1.6.1",
       "license": "MIT",
       "artifacts": [
         "Java-WebSocket"
       ]
     },
     {
-      "directory": "asm-9.7.1",
+      "directory": "asm-9.11.1",
       "license": "BSD-3-Clause",
       "artifacts": [
         "asm"
       ]
     },
     {
-      "directory": "asm-analysis-9.7.1",
+      "directory": "asm-analysis-9.11.1",
       "license": "BSD-3-Clause",
       "artifacts": [
         "asm-analysis"
@@ -30,7 +30,7 @@
       ]
     },
     {
-      "directory": "asm-tree-9.7.1",
+      "directory": "asm-tree-9.11.1",
       "license": "BSD-3-Clause",
       "artifacts": [
         "asm-tree"
@@ -86,7 +86,7 @@
       ]
     },
     {
-      "directory": "jffi-1.3.14",
+      "directory": "jffi-1.4.7",
       "license": "(Apache-2.0 OR LGPL-3.0-or-later) AND MIT",
       "artifacts": [
         "jffi"
@@ -107,14 +107,14 @@
       ]
     },
     {
-      "directory": "jnr-constants-0.10.4",
+      "directory": "jnr-constants-0.11.4",
       "license": "Apache-2.0 OR LGPL-3.0-or-later",
       "artifacts": [
         "jnr-constants"
       ]
     },
     {
-      "directory": "jnr-ffi-2.2.18",
+      "directory": "jnr-ffi-2.3.7",
       "license": "Apache-2.0 OR LGPL-3.0-or-later",
       "artifacts": [
         "jnr-ffi"
@@ -149,21 +149,21 @@
       ]
     },
     {
-      "directory": "lmdbjava-0.9.3",
+      "directory": "lmdbjava-0.10.0",
       "license": "Apache-2.0",
       "artifacts": [
         "lmdbjava"
       ]
     },
     {
-      "directory": "logback-classic-1.6.8",
+      "directory": "logback-classic-1.6.10",
       "license": "EPL-2.0 OR LGPL-2.1-only",
       "artifacts": [
         "logback-classic"
       ]
     },
     {
-      "directory": "logback-core-1.6.8",
+      "directory": "logback-core-1.6.10",
       "license": "EPL-2.0 OR LGPL-2.1-only",
       "artifacts": [
         "logback-core"
@@ -184,14 +184,14 @@
       ]
     },
     {
-      "directory": "native-0.9.33-5",
+      "directory": "native-0.9.38-2",
       "license": "Apache-2.0 AND OLDAP-2.8 AND ISC",
       "artifacts": [
         "native"
       ]
     },
     {
-      "directory": "protobuf-javalite-4.36.2",
+      "directory": "protobuf-javalite-4.37.1",
       "license": "BSD-3-Clause",
       "artifacts": [
         "protobuf-javalite"

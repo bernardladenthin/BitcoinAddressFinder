@@ -31,6 +31,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   with the count word takes 128 bytes instead of 4, so an entry lies in one 128-byte cache line instead of two. The
   host copies X and Y into the public key in one step and shares two stateless helpers between all keys: 87 instead
   of 112 ns and 468 instead of 604 bytes of heap per key (JMH, one core of a cloud machine).
+- **lmdbjava 0.10.0 (from 0.9.4, LMDB 0.9.38).** `LMDBPersistence` uses its new builders, since the methods it
+  called are deprecated and the build fails on a deprecation. The database format is unchanged. Closing the
+  database while an iteration over it is still open no longer unmaps the memory the iteration reads: it is logged
+  as an error, the database stays open and a later close closes it. The license notices shipped for lmdbjava and
+  the libraries it brings (LMDB, jnr-ffi, jnr-constants, jffi, ASM) name the versions in the fat jar, which they
+  had not followed since 0.9.4; only libffi's text changed (its copyright years).
+- **Java-WebSocket 1.6.1, protobuf-javalite 4.37.1, logback-classic 1.6.10, pitest-maven 1.31.1,
+  maven-source-plugin 3.5.0, git-commit-id-maven-plugin 10.1.1 and `codecov/codecov-action` v7.2.0**, the
+  build tooling in step with the sibling repositories. Java-WebSocket now refuses a frame above 16 MiB (it was unlimited, so a client of
+  the WebSocket key producer could announce a huge one) and a handshake without correct `Upgrade` /
+  `Connection` headers. The license notices shipped for the three libraries name the new versions; their
+  license texts are unchanged.
 - **logback-classic 1.6.8, Error Prone 2.53.0, spotless-maven-plugin 3.12.0, maven-artifact 3.10.2,
   `ossf/scorecard-action` v2.6.0, `github/codeql-action` v4.39.4 and `anthropics/claude-code-action`
   v1.0.286**, in step with the sibling repositories (Dependabot had moved the other three to Error
