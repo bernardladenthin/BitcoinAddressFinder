@@ -129,7 +129,7 @@ SPDX-License-Identifier: Apache-2.0
     <dependencyManagement>
         <dependencies>
             <!-- slf4j-api: bitcoinj brings 2.0.16, Java-WebSocket brings 2.0.13,
-                 logback-classic brings 2.0.17; we declare 2.0.19 directly. -->
+                 logback-classic brings 2.0.19; we declare ${slf4j.version} directly. -->
             <dependency>
                 <groupId>org.slf4j</groupId>
                 <artifactId>slf4j-api</artifactId>
