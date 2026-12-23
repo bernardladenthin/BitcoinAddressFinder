@@ -495,6 +495,38 @@ public class LMDBPersistenceTest {
         lmdbPersistence.close();
     }
 
+    /**
+     * Closing under an open iteration must neither unmap the memory the iteration reads nor throw
+     * (see {@link LMDBPersistence#close()}): the environment stays usable, and closes once the
+     * iteration is closed.
+     */
+    @Test
+    public void close_openAddressesStream_environmentStaysOpenUntilTheStreamIsClosed() throws IOException {
+        // arrange
+        int keysToAdd = 100;
+        File lmdbFolder = Files.createDirectory(folder.resolve("lmdb")).toFile();
+        CLMDBConfigurationWrite cLMDBConfigurationWrite = new CLMDBConfigurationWrite();
+        cLMDBConfigurationWrite.initialMapSizeInMiB = 16;
+        cLMDBConfigurationWrite.lmdbDirectory = lmdbFolder.getAbsolutePath();
+
+        LMDBPersistence lmdbPersistence = new LMDBPersistence(cLMDBConfigurationWrite, persistenceUtils);
+        lmdbPersistence.init();
+        fillWithRandomKeys(keysToAdd, lmdbPersistence);
+
+        // act
+        try (Stream<ByteBuffer> stream = lmdbPersistence.addresses()) {
+            lmdbPersistence.close();
+
+            // assert
+            assertThat("the environment is still open", lmdbPersistence.isClosed(), is(false));
+            assertThat("the iteration still reads every address", stream.count(), is(equalTo((long) keysToAdd)));
+        }
+        // after the iteration, since LMDB allows one read transaction per thread
+        assertThat("the database is still usable", lmdbPersistence.count(), is(equalTo((long) keysToAdd)));
+        lmdbPersistence.close();
+        assertThat("closed once the iteration is", lmdbPersistence.isClosed(), is(true));
+    }
+
     private void fillWithRandomKeys(int keysToAdd, LMDBPersistence lmdbPersistence) {
         // arrange - fill
         for (int i = 0; i < keysToAdd; i++) {

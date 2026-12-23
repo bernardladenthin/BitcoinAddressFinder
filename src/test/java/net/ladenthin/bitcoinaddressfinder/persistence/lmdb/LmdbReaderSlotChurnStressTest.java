@@ -419,12 +419,15 @@ public class LmdbReaderSlotChurnStressTest {
             flags.add(EnvFlags.MDB_NOTLS);
         }
         Env.Builder<ByteBuffer> builder =
-                Env.create(ByteBufferProxy.PROXY_OPTIMAL).setMaxDbs(1);
+                Env.builder(ByteBufferProxy.PROXY_OPTIMAL).maxDbs(1).flags(flags.toArray(new EnvFlags[0]));
         if (maxReaders > 0) {
-            builder.setMaxReaders(maxReaders);
+            builder.maxReaders(maxReaders);
         }
-        try (Env<ByteBuffer> env = builder.open(lmdbDirectory, flags.toArray(new EnvFlags[0]))) {
-            Dbi<ByteBuffer> dbi = env.openDbi(DB_NAME_HASH160_TO_COINT);
+        try (Env<ByteBuffer> env = builder.open(lmdbDirectory.toPath())) {
+            Dbi<ByteBuffer> dbi = env.dbiBuilder()
+                    .name(DB_NAME_HASH160_TO_COINT)
+                    .defaultComparator()
+                    .open();
             return churn(concurrency, seconds, lookupsPerThread, (key, random) -> {
                 key.rewind();
                 key.put(corpus[random.nextInt(corpus.length)]);

@@ -52,7 +52,7 @@ SPDX-License-Identifier: Apache-2.0
         <sonar.coverage.exclusions>.github/**</sonar.coverage.exclusions>
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
         <slf4j.version>2.0.20</slf4j.version>
-        <logback.version>1.6.8</logback.version>
+        <logback.version>1.6.10</logback.version>
         <project.build.outputTimestamp>2026-09-01T07:58:47Z</project.build.outputTimestamp>
         <!-- Test JVM heap: -Xmx2g cap, no eager -Xms. With reuseForks=false a fresh JVM is
              spawned per test class (~180 sequential spawns); an eager -Xms1g committed 1 GB up
@@ -81,18 +81,18 @@ SPDX-License-Identifier: Apache-2.0
         <errorprone.version>2.54.0</errorprone.version>
         <nullaway.version>0.14.4</nullaway.version>
         <checker.version>4.5.0</checker.version>
-        <java-websocket.version>1.6.0</java-websocket.version>
+        <java-websocket.version>1.6.1</java-websocket.version>
         <jeromq.version>0.6.0</jeromq.version>
         <jspecify.version>1.0.1</jspecify.version>
         <lombok.version>1.18.48</lombok.version>
         <bitcoinj.version>0.17.1</bitcoinj.version>
         <bcprov.version>1.87</bcprov.version>
-        <protobuf.version>4.37.0</protobuf.version>
+        <protobuf.version>4.37.1</protobuf.version>
         <jsr305.version>3.0.2</jsr305.version>
         <jcip-annotations.version>1.0</jcip-annotations.version>
         <guava.version>33.8.0-jre</guava.version>
         <jackson.version>2.23.1</jackson.version>
-        <lmdbjava.version>0.9.4</lmdbjava.version>
+        <lmdbjava.version>0.10.0</lmdbjava.version>
         <lwjgl.version>3.4.3</lwjgl.version>
         <commons-io.version>2.22.0</commons-io.version>
         <commons-codec.version>1.23.0</commons-codec.version>
@@ -244,7 +244,7 @@ SPDX-License-Identifier: Apache-2.0
                 <plugin>
                     <groupId>io.github.git-commit-id</groupId>
                     <artifactId>git-commit-id-maven-plugin</artifactId>
-                    <version>10.1.0</version>
+                    <version>10.1.1</version>
                 </plugin>
                 <plugin>
                     <groupId>org.apache.maven.plugins</groupId>
@@ -279,7 +279,7 @@ SPDX-License-Identifier: Apache-2.0
                 <plugin>
                     <groupId>org.apache.maven.plugins</groupId>
                     <artifactId>maven-source-plugin</artifactId>
-                    <version>3.4.0</version>
+                    <version>3.5.0</version>
                 </plugin>
                 <plugin>
                     <groupId>org.apache.maven.plugins</groupId>
@@ -313,7 +313,7 @@ SPDX-License-Identifier: Apache-2.0
                 <plugin>
                     <groupId>org.pitest</groupId>
                     <artifactId>pitest-maven</artifactId>
-                    <version>1.31.0</version>
+                    <version>1.31.1</version>
                 </plugin>
                 <plugin>
                     <groupId>org.sonatype.central</groupId>

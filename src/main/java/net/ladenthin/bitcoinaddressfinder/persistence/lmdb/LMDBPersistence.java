@@ -9,6 +9,7 @@ import java.io.File;
 import java.io.FileWriter;
 import java.io.IOException;
 import java.nio.ByteBuffer;
+import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -161,10 +162,14 @@ public class LMDBPersistence implements Persistence, AddressIterable {
         if (localLmdbConfigurationReadOnly.useNoReadAhead) {
             LOGGER.info("Opening LMDB read-only with MDB_NORDAHEAD (OS read-ahead disabled).");
         }
-        env = Env.create(bufferProxy)
-                .setMaxDbs(DB_COUNT)
-                .open(new File(localLmdbConfigurationReadOnly.lmdbDirectory), envFlags);
-        lmdb_h160ToAmount = env.openDbi(DB_NAME_HASH160_TO_COINT);
+        env = Env.builder(bufferProxy)
+                .maxDbs(DB_COUNT)
+                .flags(envFlags)
+                .open(Path.of(localLmdbConfigurationReadOnly.lmdbDirectory));
+        lmdb_h160ToAmount = env.dbiBuilder()
+                .name(DB_NAME_HASH160_TO_COINT)
+                .defaultComparator()
+                .open();
     }
 
     private void initWritable() {
@@ -173,33 +178,34 @@ public class LMDBPersistence implements Persistence, AddressIterable {
         // -Xmx10G -XX:MaxDirectMemorySize=5G
         // We always need an Env. An Env owns a physical on-disk storage file. One
         // Env can store many different databases (ie sorted maps).
-        File lmdbDirectory = new File(localLmdbConfigurationWrite.lmdbDirectory);
-        if (!lmdbDirectory.mkdirs() && !lmdbDirectory.isDirectory()) {
+        Path lmdbDirectory = Path.of(localLmdbConfigurationWrite.lmdbDirectory);
+        File lmdbDirectoryFile = lmdbDirectory.toFile();
+        if (!lmdbDirectoryFile.mkdirs() && !lmdbDirectoryFile.isDirectory()) {
             throw new IllegalStateException("Failed to create LMDB directory: " + lmdbDirectory);
         }
 
         BufferProxy<ByteBuffer> bufferProxy =
                 getBufferProxyByUseProxyOptimal(localLmdbConfigurationWrite.useProxyOptimal);
 
-        env = Env.create(bufferProxy)
+        env = Env.builder(bufferProxy)
                 // LMDB also needs to know how large our DB might be. Over-estimating is OK.
-                .setMapSize(new ByteConversion().mibToBytes(localLmdbConfigurationWrite.initialMapSizeInMiB))
+                .mapSize(new ByteConversion().mibToBytes(localLmdbConfigurationWrite.initialMapSizeInMiB))
                 // LMDB also needs to know how many DBs (Dbi) we want to store in this Env.
-                .setMaxDbs(DB_COUNT)
+                .maxDbs(DB_COUNT)
+                .flags(EnvFlags.MDB_NOSYNC, EnvFlags.MDB_NOMETASYNC, EnvFlags.MDB_WRITEMAP, EnvFlags.MDB_MAPASYNC)
                 // Now let's open the Env. The same path can be concurrently opened and
                 // used in different processes, but do not open the same path twice in
                 // the same process at the same time.
 
                 // https://github.com/kentnl/CHI-Driver-LMDB
-                .open(
-                        lmdbDirectory,
-                        EnvFlags.MDB_NOSYNC,
-                        EnvFlags.MDB_NOMETASYNC,
-                        EnvFlags.MDB_WRITEMAP,
-                        EnvFlags.MDB_MAPASYNC);
+                .open(lmdbDirectory);
         // We need a Dbi for each DB. A Dbi roughly equates to a sorted map. The
         // MDB_CREATE flag causes the DB to be created if it doesn't already exist.
-        lmdb_h160ToAmount = env.openDbi(DB_NAME_HASH160_TO_COINT, MDB_CREATE);
+        lmdb_h160ToAmount = env.dbiBuilder()
+                .name(DB_NAME_HASH160_TO_COINT)
+                .defaultComparator()
+                .flags(MDB_CREATE)
+                .open();
     }
 
     /**
@@ -233,6 +239,13 @@ public class LMDBPersistence implements Persistence, AddressIterable {
         return config != null && (onInit ? config.logStatsOnInit : config.logStatsOnClose);
     }
 
+    /**
+     * Closes the environment. While an iteration is still open (an {@link #addresses()} stream that
+     * was not closed), LMDB must not be unmapped, since the iteration reads the mapped memory: the
+     * environment then stays open, which is logged as an error, and a later {@code close()} closes
+     * it. It is not thrown, because {@code close()} runs in {@code finally} blocks, where it would
+     * replace the failure that led there.
+     */
     @Override
     public void close() {
         // Null-safe on purpose: close() runs in the caller's finally block, so if init() threw
@@ -241,10 +254,9 @@ public class LMDBPersistence implements Persistence, AddressIterable {
         // that MASKS the original failure. The operator would then see a NullPointerException from
         // close() instead of the real cause. Skip whatever was never opened and let the original
         // exception propagate.
-        Dbi<ByteBuffer> localLmdb_h160ToAmount = lmdb_h160ToAmount;
         Env<ByteBuffer> localEnv = env;
 
-        if (localLmdb_h160ToAmount == null || localEnv == null) {
+        if (lmdb_h160ToAmount == null || localEnv == null) {
             return;
         }
 
@@ -272,8 +284,14 @@ public class LMDBPersistence implements Persistence, AddressIterable {
             if (lmdbConfigurationWrite != null) {
                 localEnv.sync(true);
             }
-            localLmdb_h160ToAmount.close();
-            localEnv.close();
+            // The Dbi handle is not closed on its own: closing the environment frees it, and LMDB does
+            // not allow closing a handle an open transaction still uses.
+            try {
+                localEnv.close();
+            } catch (Env.EnvInUseException e) {
+                closed = false;
+                LOGGER.error("The LMDB environment stays open: an iteration over it was not closed before close().", e);
+            }
         } finally {
             envLifecycleLock.writeLock().unlock();
         }
@@ -288,7 +306,7 @@ public class LMDBPersistence implements Persistence, AddressIterable {
      */
     public void compactTo(File targetDirectory) {
         Env<ByteBuffer> localEnv = Objects.requireNonNull(env);
-        localEnv.copy(targetDirectory, CopyFlags.MDB_CP_COMPACT);
+        localEnv.copy(targetDirectory.toPath(), CopyFlags.MDB_CP_COMPACT);
     }
 
     @Override
