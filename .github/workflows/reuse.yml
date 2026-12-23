@@ -14,4 +14,4 @@ permissions:
 
 jobs:
   test:
-    uses: bernardladenthin/actions/.github/workflows/reuse.yml@2b45d56114e7497aee8ebe03acbfa9ac3923fb32 # v1.2.4
+    uses: bernardladenthin/actions/.github/workflows/reuse.yml@8588590dd153790c78a1cce1bfc0014cc7187452 # v1.2.5
