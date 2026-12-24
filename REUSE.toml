@@ -199,7 +199,7 @@ SPDX-FileCopyrightText = "bitcoinj developers (see AUTHORS)"
 SPDX-License-Identifier = "Apache-2.0 AND MIT"
 
 [[annotations]]
-path = "third-party-notices/error_prone_annotations-2.50.0/**"
+path = "third-party-notices/error_prone_annotations-2.52.0/**"
 precedence = "override"
 SPDX-FileCopyrightText = "The Error Prone Authors"
 SPDX-License-Identifier = "Apache-2.0"

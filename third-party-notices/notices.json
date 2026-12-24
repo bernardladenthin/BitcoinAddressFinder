@@ -58,7 +58,7 @@
       ]
     },
     {
-      "directory": "error_prone_annotations-2.50.0",
+      "directory": "error_prone_annotations-2.52.0",
       "license": "Apache-2.0",
       "artifacts": [
         "error_prone_annotations"
