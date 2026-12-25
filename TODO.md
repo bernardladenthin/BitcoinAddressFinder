@@ -679,6 +679,20 @@ Still open:
   - **Scope: two _physical_ OpenCL devices** — e.g. a machine with two GPUs, or one GPU plus a CPU that exposes an OpenCL device. (Not two logical handles to the same device.) Each `producerOpenCL` targets a distinct `(platformIndex, deviceIndex)`.
   - Availability gate: the test must self-skip unless **≥ 2 distinct physical OpenCL devices** are enumerated (extend the `OpenCLPlatformAssume` pattern). Most CI has 0–1 device, so it will usually skip, like the existing OpenCL tests; it is meant to run on a real dual-device host.
 
+### The OpenCL sources copied from hashcat: a port to the release after v8.1.0
+
+`src/main/resources/copyfromhashcat/` holds twelve files of hashcat `2d71af37` (2025-11-20), ten unchanged,
+`inc_ecc_secp256k1.cl` and `inc_vendor.h` with changes of this project. v8.1.0 (2026-11-30) changed eleven of them,
+`inc_common.cl` by some 36,000 diff lines, SHA-256 and RIPEMD-160 by about a thousand each. Looked at on 2026-12-25 and
+left for a later release:
+- the secp256k1 fixes of v8.1.0 (zero scalar, zero input) are in our copy already;
+- master changed the same files again after v8.1.0: the byte swap NVIDIA had before 8.1.0 is back (`de0d2b6e`), AMD
+  compiler crashes on RDNA1/2 are worked around (`eea1c95b`), secp256k1 multiplication is faster on NVIDIA
+  (`a1c07b9c`). The next release has them, v8.1.0 does not.
+
+A port needs the OpenCL tests, a GPU benchmark before and after (`GpuFuse8FilterBenchmark`, the key-generation table of
+the README) and the notices of the new version (`third-party-notices/hashcat-2d71af37/`, `REUSE.toml`, `pom.xml`).
+
 ### jeromq 0.6.0 poller registration race (upstream bug, fix submitted, test guards in two tests, no product workaround)
 
 - **Upstream fix submitted: [zeromq/jeromq#1022](https://github.com/zeromq/jeromq/pull/1022)** ("Poller:
