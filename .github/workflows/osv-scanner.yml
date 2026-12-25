@@ -19,7 +19,7 @@ permissions:
 
 jobs:
   scan:
-    uses: bernardladenthin/actions/.github/workflows/osv-scanner.yml@8588590dd153790c78a1cce1bfc0014cc7187452 # v1.2.5
+    uses: bernardladenthin/actions/.github/workflows/osv-scanner.yml@947a1d2e3ca73f2a8e993e7423a263c595afd806 # v1.2.6
     permissions:
       actions: read
       contents: read

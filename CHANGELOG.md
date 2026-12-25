@@ -59,6 +59,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   stays a pull request of its own), on Saturday, so a week of updates is one merge and one run of
   the pipeline on `main`. `common/check-dependabot` in `repository-checks` holds the file to that
   rule, and every action and reusable workflow of bernardladenthin/actions is pinned at v1.2.1.
+- **bernardladenthin/actions v1.2.6.** The Claude review of a pull request is its action `common/claude-review`:
+  `claude-code-review.yml` only calls it, and the model (Claude Haiku 5.5 now) and the prompt are set in one place for
+  every repository.
 - **bernardladenthin/actions v1.2.5.** Its reusable CodeQL workflow runs `github/codeql-action` v4.39.7, which
   fixes GHSA-r4rr-x8p7-qv2x (tokens given to `codeql-action/init` could leak; none are given here), and its
   OSV-Scanner, Gradle and release actions are current.
