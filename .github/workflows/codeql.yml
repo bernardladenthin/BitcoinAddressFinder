@@ -18,7 +18,7 @@ permissions:
 
 jobs:
   analyze:
-    uses: bernardladenthin/actions/.github/workflows/java-codeql.yml@947a1d2e3ca73f2a8e993e7423a263c595afd806 # v1.2.6
+    uses: bernardladenthin/actions/.github/workflows/java-codeql.yml@3983b81291f16cffdb1c26d33506d13da1156f2d # v1.2.7
     permissions:
       actions: read
       contents: read
