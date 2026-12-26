@@ -37,6 +37,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   as an error, the database stays open and a later close closes it. The license notices shipped for lmdbjava and
   the libraries it brings (LMDB, jnr-ffi, jnr-constants, jffi, ASM) name the versions in the fat jar, which they
   had not followed since 0.9.4; only libffi's text changed (its copyright years).
+- **maven-enforcer-plugin 3.8.0 (from 3.7.0)**, in step with the sibling repositories. It needs Maven 3.9.0, which the
+  build requires already.
 - **Java-WebSocket 1.6.1, protobuf-javalite 4.37.1, logback-classic 1.6.10, pitest-maven 1.31.1,
   maven-source-plugin 3.5.0, git-commit-id-maven-plugin 10.1.1 and `codecov/codecov-action` v7.2.0**, the
   build tooling in step with the sibling repositories. Java-WebSocket now refuses a frame above 16 MiB (it was unlimited, so a client of
