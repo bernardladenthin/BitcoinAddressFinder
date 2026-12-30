@@ -10,15 +10,18 @@ import static org.hamcrest.Matchers.hasSize;
 import static org.hamcrest.Matchers.is;
 import static org.hamcrest.Matchers.notNullValue;
 import static org.hamcrest.Matchers.nullValue;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.io.BufferedReader;
+import java.io.IOException;
 import java.io.InputStreamReader;
 import java.math.BigInteger;
 import java.net.InetSocketAddress;
 import java.net.ServerSocket;
 import java.net.Socket;
+import java.net.SocketException;
 import java.net.SocketTimeoutException;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
@@ -60,7 +63,46 @@ class SocketResultBroadcasterTest {
     /** About 10 MB of batch messages: far more than any loopback socket buffers hold. */
     private static final int CALLS_TO_FILL_THE_BUFFERS = 100_000;
 
+    /** Lets the operating system choose the port. */
+    private static final int ANY_FREE_PORT = 0;
+
     private final ObjectMapper objectMapper = new ObjectMapper();
+
+    // <editor-fold defaultstate="collapsed" desc="start">
+    /**
+     * A socket is bound before its accept timeout is set. If setting it fails, the start fails, and the
+     * bound socket must still be released by {@code close()}: left open it holds the port until the JVM
+     * ends.
+     */
+    @Test
+    void close_startFailedAfterTheBind_theListeningSocketIsClosed() throws Exception {
+        // arrange
+        final AtomicReference<ServerSocket> opened = new AtomicReference<>();
+        final SocketResultBroadcaster broadcaster = new SocketResultBroadcaster(ANY_FREE_PORT) {
+            @Override
+            ServerSocket openServerSocket(int port) throws IOException {
+                final ServerSocket socket = new ServerSocket(port) {
+                    @Override
+                    public void setSoTimeout(int timeout) throws SocketException {
+                        throw new SocketException("no timeout");
+                    }
+                };
+                opened.set(socket);
+                return socket;
+            }
+        };
+        assertThrows(SocketException.class, broadcaster::start);
+
+        // pre-assert
+        assertThat(opened.get().isBound(), is(true));
+
+        // act
+        broadcaster.close();
+
+        // assert
+        assertThat(opened.get().isClosed(), is(true));
+    }
+    // </editor-fold>
 
     // <editor-fold defaultstate="collapsed" desc="onBatchChecked">
     @Test

@@ -444,6 +444,8 @@ public class Finder implements Interruptable {
                 continue;
             }
             final SocketResultBroadcaster broadcaster = new SocketResultBroadcaster(config.resultPort);
+            // Before the start: closeBroadcasters() then also closes a broadcaster whose start failed.
+            socketBroadcasters.add(broadcaster);
             try {
                 broadcaster.start();
             } catch (IOException e) {
@@ -453,7 +455,6 @@ public class Finder implements Interruptable {
                         e);
             }
             addForAnnouncement(config.keyProducerId, broadcaster::announceConfiguration);
-            socketBroadcasters.add(broadcaster);
             listeners.add(broadcaster);
         }
     }

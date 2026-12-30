@@ -160,16 +160,18 @@ public class SocketResultBroadcaster implements ResultListener, AutoCloseable {
     }
 
     /**
-     * Starts accepting clients on a background thread.
+     * Starts accepting clients on a background thread. {@link #close()} releases everything a start
+     * opened, also after a start that failed.
      *
      * @throws IOException if the port cannot be bound
      */
     @FireAndForget("lifecycle via close()")
     @SuppressWarnings("FutureReturnValueIgnored")
     public void start() throws IOException {
-        final ServerSocket localServerSocket = new ServerSocket(port);
-        localServerSocket.setSoTimeout(ACCEPT_TIMEOUT_MILLIS);
+        final ServerSocket localServerSocket = openServerSocket(port);
+        // From here on close() owns the socket, whatever fails next: it already holds the port.
         serverSocket = localServerSocket;
+        localServerSocket.setSoTimeout(ACCEPT_TIMEOUT_MILLIS);
         LOGGER.info("Serving results on port {}", port);
 
         acceptExecutor.submit(() -> {
@@ -213,6 +215,19 @@ public class SocketResultBroadcaster implements ResultListener, AutoCloseable {
                 }
             }
         });
+    }
+
+    /**
+     * Opens the listening socket. A seam for tests, which can hand in a socket that fails after it was
+     * bound.
+     *
+     * @param port the TCP port to bind
+     * @return the bound socket
+     * @throws IOException if the port cannot be bound
+     */
+    @VisibleForTesting
+    ServerSocket openServerSocket(int port) throws IOException {
+        return new ServerSocket(port);
     }
 
     /**

@@ -154,7 +154,7 @@ public class AddressFilesToLMDB implements Runnable, Interruptable {
                     threads);
         }
 
-        try (LMDBPersistence persistence = new LMDBPersistence(lmdbConfigurationWrite, persistenceUtils)) {
+        try (LMDBPersistence persistence = createPersistence(lmdbConfigurationWrite, persistenceUtils)) {
             LOGGER.info("Init LMDB ...");
             persistence.init();
             LOGGER.info("... init LMDB done.");
@@ -184,8 +184,23 @@ public class AddressFilesToLMDB implements Runnable, Interruptable {
     }
 
     /**
+     * Creates the persistence the import writes to. A seam for tests, which can hold up a write while
+     * the import is being aborted.
+     *
+     * @param lmdbConfigurationWrite the LMDB target
+     * @param persistenceUtils       the persistence helper
+     * @return the persistence, not yet initialised
+     */
+    @VisibleForTesting
+    LMDBPersistence createPersistence(
+            CLMDBConfigurationWrite lmdbConfigurationWrite, PersistenceUtils persistenceUtils) {
+        return new LMDBPersistence(lmdbConfigurationWrite, persistenceUtils);
+    }
+
+    /**
      * Runs the reader (this thread) → line queue → parser pool → entry queue → single batched writer
-     * pipeline and blocks until every file is imported.
+     * pipeline and blocks until every file is imported. No worker is running any more when this method
+     * returns or throws, so the caller can close the persistence.
      */
     private void importFiles(
             @NonNull Network network,
@@ -206,39 +221,45 @@ public class AddressFilesToLMDB implements Runnable, Interruptable {
         final AtomicBoolean parsingDone = new AtomicBoolean(false);
         final AtomicReference<Throwable> failure = new AtomicReference<>();
 
-        final ExecutorService writerExecutor = Executors.newSingleThreadExecutor();
-        final Future<?> writerFuture =
-                writerExecutor.submit(() -> runWriter(persistence, entryQueue, parsingDone, failure, writeBatchSize));
+        // Closing the executors waits until their workers have ended. The caller closes the LMDB environment
+        // as soon as this method returns or throws, and a writer still inside a transaction at that moment
+        // would go on in unmapped memory.
+        try (ExecutorService writerExecutor = Executors.newSingleThreadExecutor();
+                ExecutorService parserPool = Executors.newFixedThreadPool(threads)) {
+            try {
+                final Future<?> writerFuture = writerExecutor.submit(
+                        () -> runWriter(persistence, entryQueue, parsingDone, failure, writeBatchSize));
+                final List<Future<?>> parserFutures = new ArrayList<>(threads);
+                for (int i = 0; i < threads; i++) {
+                    parserFutures.add(
+                            parserPool.submit(() -> runParser(network, lineQueue, entryQueue, readingDone, failure)));
+                }
+                parserPool.shutdown();
 
-        final ExecutorService parserPool = Executors.newFixedThreadPool(threads);
-        final List<Future<?>> parserFutures = new ArrayList<>(threads);
-        for (int i = 0; i < threads; i++) {
-            parserFutures.add(parserPool.submit(() -> runParser(network, lineQueue, entryQueue, readingDone, failure)));
-        }
-        parserPool.shutdown();
-
-        try {
-            // The reader is this thread: read every file, in order, into the line queue.
-            readAllFiles(files, lineQueue, failure, progress);
-            readingDone.set(true);
-            // Parsers drain the remaining lines, then the writer drains the remaining entries.
-            awaitTermination(parserPool);
-            parsingDone.set(true);
-            writerFuture.get();
-            for (Future<?> parserFuture : parserFutures) {
-                parserFuture.get();
+                // The reader is this thread: read every file, in order, into the line queue.
+                readAllFiles(files, lineQueue, failure, progress);
+                readingDone.set(true);
+                // Parsers drain the remaining lines, then the writer drains the remaining entries.
+                awaitTermination(parserPool);
+                parsingDone.set(true);
+                writerFuture.get();
+                for (Future<?> parserFuture : parserFutures) {
+                    parserFuture.get();
+                }
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                throw new IOException("Interrupted while importing " + files.size() + " address file(s)", e);
+            } catch (ExecutionException e) {
+                // Chain the full ExecutionException so the worker's original failure keeps its stack trace.
+                throw new IOException("Failed while importing " + files.size() + " address file(s)", e);
+            } finally {
+                // Before the executors are closed: without the flags and the interrupt the workers would
+                // wait for input that no longer comes, and closing would wait for them.
+                readingDone.set(true);
+                parsingDone.set(true);
+                parserPool.shutdownNow();
+                writerExecutor.shutdownNow();
             }
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-            throw new IOException("Interrupted while importing " + files.size() + " address file(s)", e);
-        } catch (ExecutionException e) {
-            // Chain the full ExecutionException so the worker's original failure keeps its stack trace.
-            throw new IOException("Failed while importing " + files.size() + " address file(s)", e);
-        } finally {
-            readingDone.set(true);
-            parsingDone.set(true);
-            parserPool.shutdownNow();
-            writerExecutor.shutdownNow();
         }
 
         Throwable failed = failure.get();
