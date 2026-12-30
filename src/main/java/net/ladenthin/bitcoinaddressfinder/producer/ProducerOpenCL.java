@@ -72,7 +72,7 @@ public class ProducerOpenCL extends AbstractProducer {
      * from {@code Object} are acceptable for a private, single-use holder that is never compared
      * or stored in a collection.
      */
-    @SuppressWarnings("ArrayRecordComponent")
+    @SuppressWarnings({"ArrayRecordComponent", "java:S6218"})
     private record GpuFilterSnapshot(
             byte[] fingerprints, int seedLo, int seedHi, int segLen, int segLenMask, int segCountLen) {}
 
@@ -88,8 +88,9 @@ public class ProducerOpenCL extends AbstractProducer {
      * The Binary Fuse 16 counterpart of {@link GpuFilterSnapshot}. Kept as its own record rather
      * than folding both widths into one type so that a 16-bit payload can never be handed to the
      * 8-bit upload path — that mistake produces silent false negatives, not an exception.
+     * Its identity-based {@code equals}/{@code hashCode} are acceptable as they are there.
      */
-    @SuppressWarnings("ArrayRecordComponent")
+    @SuppressWarnings({"ArrayRecordComponent", "java:S6218"})
     private record GpuFilterSnapshot16(
             short[] fingerprints, int seedLo, int seedHi, int segLen, int segLenMask, int segCountLen) {}
 
