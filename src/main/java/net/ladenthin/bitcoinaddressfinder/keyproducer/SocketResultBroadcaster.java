@@ -20,6 +20,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicReference;
 import lombok.ToString;
 import net.ladenthin.bitcoinaddressfinder.core.BatchResult;
 import net.ladenthin.bitcoinaddressfinder.core.FireAndForget;
@@ -118,7 +119,7 @@ public class SocketResultBroadcaster implements ResultListener, AutoCloseable {
     private final AtomicBoolean broadcastAfterCloseReported = new AtomicBoolean();
 
     @ToString.Exclude
-    private volatile @Nullable ServerSocket serverSocket;
+    private final AtomicReference<@Nullable ServerSocket> serverSocket = new AtomicReference<>();
 
     /** The greeting, once the producer configuration it describes is known. */
     @ToString.Exclude
@@ -129,15 +130,15 @@ public class SocketResultBroadcaster implements ResultListener, AutoCloseable {
      * registered. A no-op outside tests, which use it to interleave an announcement with a connect.
      */
     @ToString.Exclude
-    private volatile Runnable beforeClientRegistered = () -> {};
+    private final AtomicReference<Runnable> beforeClientRegistered = new AtomicReference<>(() -> {});
 
     /** Test seam: runs in a writer thread right before a queued message is written. */
     @ToString.Exclude
-    private volatile Runnable beforeWrite = () -> {};
+    private final AtomicReference<Runnable> beforeWrite = new AtomicReference<>(() -> {});
 
     /** Test seam: runs in {@link #close()} right after the stop has been requested. */
     @ToString.Exclude
-    private volatile Runnable afterStopRequested = () -> {};
+    private final AtomicReference<Runnable> afterStopRequested = new AtomicReference<>(() -> {});
 
     /**
      * Creates a broadcaster serving on the given port. The server is not started here.
@@ -170,7 +171,7 @@ public class SocketResultBroadcaster implements ResultListener, AutoCloseable {
     public void start() throws IOException {
         final ServerSocket localServerSocket = openServerSocket(port);
         // From here on close() owns the socket, whatever fails next: it already holds the port.
-        serverSocket = localServerSocket;
+        serverSocket.set(localServerSocket);
         localServerSocket.setSoTimeout(ACCEPT_TIMEOUT_MILLIS);
         LOGGER.info("Serving results on port {}", port);
 
@@ -191,7 +192,7 @@ public class SocketResultBroadcaster implements ResultListener, AutoCloseable {
                             // the queue is still empty, so this cannot exceed its capacity
                             client.queue().add(greeting);
                         }
-                        beforeClientRegistered.run();
+                        beforeClientRegistered.get().run();
                         clients.add(client);
                     }
                     // close() sets shouldStop before it sweeps the clients, so a client registered
@@ -270,7 +271,7 @@ public class SocketResultBroadcaster implements ResultListener, AutoCloseable {
      */
     @VisibleForTesting
     void setBeforeClientRegistered(Runnable hook) {
-        this.beforeClientRegistered = hook;
+        this.beforeClientRegistered.set(hook);
     }
 
     /**
@@ -280,7 +281,7 @@ public class SocketResultBroadcaster implements ResultListener, AutoCloseable {
      */
     @VisibleForTesting
     void setBeforeWrite(Runnable hook) {
-        this.beforeWrite = hook;
+        this.beforeWrite.set(hook);
     }
 
     /**
@@ -290,7 +291,7 @@ public class SocketResultBroadcaster implements ResultListener, AutoCloseable {
      */
     @VisibleForTesting
     void setAfterStopRequested(Runnable hook) {
-        this.afterStopRequested = hook;
+        this.afterStopRequested.set(hook);
     }
 
     /**
@@ -361,7 +362,7 @@ public class SocketResultBroadcaster implements ResultListener, AutoCloseable {
                         }
                         continue;
                     }
-                    beforeWrite.run();
+                    beforeWrite.get().run();
                     if (!writeTo(client.socket(), message)) {
                         drop(client);
                         return;
@@ -422,8 +423,8 @@ public class SocketResultBroadcaster implements ResultListener, AutoCloseable {
     @Override
     public void close() {
         shouldStop = true;
-        afterStopRequested.run();
-        final ServerSocket localServerSocket = serverSocket;
+        afterStopRequested.get().run();
+        final ServerSocket localServerSocket = serverSocket.get();
         if (localServerSocket != null) {
             try {
                 localServerSocket.close();

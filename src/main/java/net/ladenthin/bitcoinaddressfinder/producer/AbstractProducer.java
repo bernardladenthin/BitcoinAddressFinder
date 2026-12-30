@@ -10,6 +10,7 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.concurrent.atomic.AtomicReference;
 import lombok.ToString;
 import net.ladenthin.bitcoinaddressfinder.configuration.CProducer;
 import net.ladenthin.bitcoinaddressfinder.consumer.Consumer;
@@ -100,7 +101,7 @@ public abstract class AbstractProducer implements Producer {
     /**
      * The most recent failure this producer hit, fatal or swallowed, or {@code null} if none.
      *
-     * <p>Volatile because it is written on the producer's executor thread and read by whoever
+     * <p>Atomic because it is written on the producer's executor thread and read by whoever
      * started it — the orchestrator that needs to know whether a measurement window contained a
      * healthy producer or one that was failing throughout.
      *
@@ -108,7 +109,7 @@ public abstract class AbstractProducer implements Producer {
      * description.
      */
     @ToString.Exclude
-    private volatile @Nullable Throwable lastFailure;
+    private final AtomicReference<@Nullable Throwable> lastFailure = new AtomicReference<>();
 
     /**
      * Flag controlling the main {@link #run()} loop; cleared via {@link #interrupt()}.
@@ -385,7 +386,7 @@ public abstract class AbstractProducer implements Producer {
      * @param e the failure to record
      */
     protected void recordFailure(Throwable e) {
-        lastFailure = e;
+        lastFailure.set(e);
     }
 
     /**
@@ -473,6 +474,6 @@ public abstract class AbstractProducer implements Producer {
 
     @Override
     public @Nullable Throwable getLastFailure() {
-        return lastFailure;
+        return lastFailure.get();
     }
 }
