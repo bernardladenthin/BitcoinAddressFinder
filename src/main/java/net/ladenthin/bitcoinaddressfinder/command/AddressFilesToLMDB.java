@@ -426,7 +426,7 @@ public class AddressFilesToLMDB implements Runnable, Interruptable {
     }
 
     /** One parser worker: take lines, decode them, and hand the parsed entries to the writer queue. */
-    private Void runParser(
+    private @Nullable Void runParser(
             @NonNull Network network,
             @NonNull BlockingQueue<String> lineQueue,
             @NonNull BlockingQueue<AddressToCoin> entryQueue,
@@ -458,7 +458,7 @@ public class AddressFilesToLMDB implements Runnable, Interruptable {
     }
 
     /** The single LMDB writer: drains parsed entries and writes them in batches (one transaction each). */
-    private Void runWriter(
+    private @Nullable Void runWriter(
             @NonNull LMDBPersistence persistence,
             @NonNull BlockingQueue<AddressToCoin> entryQueue,
             @NonNull AtomicBoolean parsingDone,
