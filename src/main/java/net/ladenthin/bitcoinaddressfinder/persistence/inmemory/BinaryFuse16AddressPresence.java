@@ -428,7 +428,7 @@ public final class BinaryFuse16AddressPresence implements AddressPresence {
             xorIdx[h0] ^= i;
             xorIdx[h1] ^= i;
             xorIdx[h2] ^= i;
-            indexing.report(i + 1);
+            indexing.report(i + 1L);
         }
 
         // Peeling queue of singleton positions; see peelingQueueLength for the exact-capacity /
@@ -506,7 +506,7 @@ public final class BinaryFuse16AddressPresence implements AddressPresence {
             } else {
                 table[h2] = (short) (fp ^ table[h0] ^ table[h1]);
             }
-            assigning.report(done - j);
+            assigning.report((long) done - j);
         }
 
         return table;
