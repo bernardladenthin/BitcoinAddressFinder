@@ -11,6 +11,7 @@ import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Supplier;
 import lombok.ToString;
 import org.java_websocket.WebSocket;
@@ -73,10 +74,10 @@ public class WebSocketEndpoint {
     /**
      * Set after the server started (the result broadcaster is built after the key producer) and read in
      * {@code onOpen} on Java-WebSocket's worker thread, so the write needs a happens-before edge to the
-     * read: without {@code volatile} a client could, under the memory model, never see the greeting.
+     * read: with a plain field a client could, under the memory model, never see the greeting.
      */
     @ToString.Exclude
-    private volatile @Nullable Supplier<@Nullable String> greetingSupplier;
+    private final AtomicReference<@Nullable Supplier<@Nullable String>> greetingSupplier = new AtomicReference<>();
 
     /**
      * Creates an endpoint bound to the given port. The server is not started here.
@@ -108,7 +109,7 @@ public class WebSocketEndpoint {
      *                         greeting is not yet known, in which case nothing is sent
      */
     public void setGreetingSupplier(@Nullable Supplier<@Nullable String> greetingSupplier) {
-        this.greetingSupplier = greetingSupplier;
+        this.greetingSupplier.set(greetingSupplier);
     }
 
     /**
@@ -130,7 +131,7 @@ public class WebSocketEndpoint {
      * @return the greeting, or {@code null} while none is available
      */
     private @Nullable String currentGreeting() {
-        final Supplier<@Nullable String> localSupplier = greetingSupplier;
+        final Supplier<@Nullable String> localSupplier = greetingSupplier.get();
         if (localSupplier == null) {
             return null;
         }

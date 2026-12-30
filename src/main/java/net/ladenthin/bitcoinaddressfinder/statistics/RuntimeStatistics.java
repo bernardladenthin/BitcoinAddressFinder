@@ -10,6 +10,7 @@ import java.util.TreeMap;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentMap;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.LongSupplier;
 import lombok.ToString;
 
@@ -88,7 +89,7 @@ public class RuntimeStatistics {
      * state. Defaults to {@code 0} until the orchestrator wires the real supplier, because
      * the consumer's statistics timer starts before the producers are constructed.
      */
-    private volatile LongSupplier runningProducersGauge = () -> 0L;
+    private final AtomicReference<LongSupplier> runningProducersGauge = new AtomicReference<>(() -> 0L);
 
     /**
      * Records one dispatched batch for the given producer label.
@@ -135,7 +136,7 @@ public class RuntimeStatistics {
      * @param gauge supplier returning the count of producers in the {@code RUNNING} state
      */
     public void setRunningProducersGauge(LongSupplier gauge) {
-        this.runningProducersGauge = gauge;
+        this.runningProducersGauge.set(gauge);
     }
 
     /**
@@ -145,6 +146,6 @@ public class RuntimeStatistics {
      */
     @ToString.Include(name = "runningProducers")
     public long getRunningProducers() {
-        return runningProducersGauge.getAsLong();
+        return runningProducersGauge.get().getAsLong();
     }
 }

@@ -10,6 +10,7 @@ import java.util.*;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.*;
 import lombok.ToString;
 import net.ladenthin.bitcoinaddressfinder.configuration.CConsumerJava;
@@ -157,11 +158,12 @@ public class Finder implements Interruptable {
 
     /** Test seam: runs in {@link #closeBroadcasters()} right before the result broadcasters close. */
     @ToString.Exclude
-    private volatile Runnable beforeResultBroadcastersClosed = () -> {};
+    private final AtomicReference<Runnable> beforeResultBroadcastersClosed = new AtomicReference<>(() -> {});
 
     /** Test seam: runs in {@link #configureProducer()} right before a producer is registered, with that producer. */
     @ToString.Exclude
-    private volatile java.util.function.Consumer<Producer> beforeProducerRegistered = producer -> {};
+    private final AtomicReference<java.util.function.Consumer<Producer>> beforeProducerRegistered =
+            new AtomicReference<>(producer -> {});
 
     private final KeyUtility keyUtility;
     private final PersistenceUtils persistenceUtils;
@@ -357,7 +359,7 @@ public class Finder implements Interruptable {
      */
     @VisibleForTesting
     void setBeforeResultBroadcastersClosed(Runnable hook) {
-        this.beforeResultBroadcastersClosed = hook;
+        this.beforeResultBroadcastersClosed.set(hook);
     }
 
     /**
@@ -367,7 +369,7 @@ public class Finder implements Interruptable {
      */
     @VisibleForTesting
     void setBeforeProducerRegistered(java.util.function.Consumer<Producer> hook) {
-        this.beforeProducerRegistered = hook;
+        this.beforeProducerRegistered.set(hook);
     }
 
     /**
@@ -444,6 +446,8 @@ public class Finder implements Interruptable {
                 continue;
             }
             final SocketResultBroadcaster broadcaster = new SocketResultBroadcaster(config.resultPort);
+            // Before the start: closeBroadcasters() then also closes a broadcaster whose start failed.
+            socketBroadcasters.add(broadcaster);
             try {
                 broadcaster.start();
             } catch (IOException e) {
@@ -453,7 +457,6 @@ public class Finder implements Interruptable {
                         e);
             }
             addForAnnouncement(config.keyProducerId, broadcaster::announceConfiguration);
-            socketBroadcasters.add(broadcaster);
             listeners.add(broadcaster);
         }
     }
@@ -788,7 +791,7 @@ public class Finder implements Interruptable {
                 // Check-and-act under the lock the interrupt walks the lists under: a producer that
                 // joined the list after the interrupt's walk would never be released.
                 synchronized (interruptLock) {
-                    beforeProducerRegistered.accept(producer);
+                    beforeProducerRegistered.get().accept(producer);
                     if (interrupted) {
                         LOGGER.info(
                                 "configureProducer: interrupted, the producer is released and not registered: {}",
@@ -1103,7 +1106,7 @@ public class Finder implements Interruptable {
      */
     private void closeBroadcasters() {
         synchronized (interruptLock) {
-            beforeResultBroadcastersClosed.run();
+            beforeResultBroadcastersClosed.get().run();
             for (WebSocketResultBroadcaster broadcaster : webSocketBroadcasters) {
                 broadcaster.close();
             }

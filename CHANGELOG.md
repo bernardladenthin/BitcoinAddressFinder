@@ -337,6 +337,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Spotless formatter version -- is used in another version than in a sibling's default branch.
 
 ### Fixed
+- **An aborted address import no longer closes the database under its writer.** After an address file that
+  could not be read, or an interrupt, `AddressFilesToLMDB` closed the LMDB environment while the writer
+  thread could still be inside a transaction, which can crash the JVM. It now waits for its workers first.
+- **A thread interrupt is kept instead of swallowed.** `Main.run` restores it, the Java producer ends its run,
+  the OpenCL result reader restores it, and `TuneConfiguration` ends the sweep instead of recording the arm as
+  too large for the device.
+- **The socket result server releases its port when its start fails after the bind.**
 - **The assembly profile could not be built on Windows at all.** The `collect-runtime-licenses`
   execution passes a one-line Python program to `python3 -c`, and `exec-maven-plugin` drops the double
   quotes out of that argument on Windows: `find_spec("actionlib")` reached Python as

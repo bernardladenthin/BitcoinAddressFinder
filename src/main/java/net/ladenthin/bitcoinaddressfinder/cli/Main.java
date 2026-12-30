@@ -373,6 +373,10 @@ public class Main implements Runnable, Interruptable {
         } catch (Exception e) {
             LOGGER.error("Fatal error during Main.run; triggering shutdown of all registered components.", e);
             interrupt();
+            if (e instanceof InterruptedException) {
+                // Restored only here: the waits of the shutdown above would end at once with it set.
+                Thread.currentThread().interrupt();
+            }
             throw new IllegalStateException(
                     "Main.run() failed on thread " + Thread.currentThread().getName() + "; shutdown triggered", e);
         } finally {

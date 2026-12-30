@@ -13,6 +13,8 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Random;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.stream.Stream;
 import net.ladenthin.bitcoinaddressfinder.MockConsumer;
 import net.ladenthin.bitcoinaddressfinder.MockKeyProducer;
@@ -29,10 +31,12 @@ import net.ladenthin.bitcoinaddressfinder.util.KeyUtility;
 import net.ladenthin.bitcoinaddressfinder.util.NetworkParameterFactory;
 import nl.altindag.log.LogCaptor;
 import org.bitcoinj.base.Network;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 public class ProducerJavaTest {
 
@@ -212,6 +216,56 @@ public class ProducerJavaTest {
                 cProducerJava, mockConsumer, keyUtility, mockKeyProducer, bitHelper, new RuntimeStatistics());
 
         AbstractProducerTest.verifyReleaseProducer(producerJava);
+    }
+    // </editor-fold>
+
+    // <editor-fold defaultstate="collapsed" desc="thread interrupt">
+    /**
+     * An interrupt while a batch waits for the consumer ends the run and stays visible to the owner of
+     * the thread. It used to be logged like any failed secret and was then lost. Restoring it without
+     * ending the run would be worse: every later hand-over fails at once, so the producer would use up
+     * its source without a single key being checked.
+     */
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    public void run_interruptedWhileHandingOver_endsTheRunAndKeepsTheInterruptStatus(
+            boolean batchUsePrivateKeyIncrement) throws Exception {
+        // arrange
+        CProducerJava cProducerJava = new CProducerJava();
+        cProducerJava.batchSizeInBits = 1;
+        cProducerJava.batchUsePrivateKeyIncrement = batchUsePrivateKeyIncrement;
+        final AtomicReference<ProducerJava> producer = new AtomicReference<>();
+        final AtomicInteger handOvers = new AtomicInteger();
+        MockConsumer interruptedConsumer = new MockConsumer() {
+            @Override
+            public void consumeKeys(PublicKeyBytes[] publicKeyBytes, @Nullable BigInteger secretBase)
+                    throws InterruptedException {
+                if (handOvers.incrementAndGet() == 1) {
+                    throw new InterruptedException("interrupted while waiting for the queue");
+                }
+                // a second hand-over is the failure asserted below; it must not run forever
+                producer.get().interrupt();
+            }
+        };
+        ProducerJava producerJava = new ProducerJava(
+                cProducerJava,
+                interruptedConsumer,
+                keyUtility,
+                new MockKeyProducer(keyUtility, new Random(1)),
+                bitHelper,
+                new RuntimeStatistics());
+        producer.set(producerJava);
+        producerJava.initProducer();
+
+        // act
+        producerJava.run();
+        final boolean interruptStatusKept = Thread.interrupted();
+
+        // assert
+        assertThat(interruptStatusKept, is(true));
+        assertThat(handOvers.get(), is(equalTo(1)));
+        assertThat(producerJava.getState(), is(equalTo(ProducerState.NOT_RUNNING)));
+        assertThat(producerJava.getLastFailure(), is(instanceOf(InterruptedException.class)));
     }
     // </editor-fold>
 

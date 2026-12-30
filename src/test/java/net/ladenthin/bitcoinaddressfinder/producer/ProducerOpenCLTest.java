@@ -534,6 +534,44 @@ public class ProducerOpenCLTest {
     }
     // </editor-fold>
 
+    // <editor-fold defaultstate="collapsed" desc="result reader interrupt">
+    /** A result reader interrupted in the consumer frees its slot and leaves the interrupt to its thread's owner. */
+    @Test
+    public void resultReader_interruptedInTheConsumer_releasesTheSlotAndKeepsTheInterruptStatus() throws Exception {
+        // arrange
+        CProducerOpenCL cProducerOpenCL = new CProducerOpenCL();
+        cProducerOpenCL.maxResultReaderThreads = ONE_RESULT_READER;
+        MockConsumer interruptedConsumer = new MockConsumer() {
+            @Override
+            public void consumeKeys(PublicKeyBytes[] publicKeyBytes, @Nullable BigInteger secretBase)
+                    throws InterruptedException {
+                throw new InterruptedException("interrupted while waiting for the queue");
+            }
+        };
+        ProducerOpenCL producerOpenCL = new ProducerOpenCL(
+                cProducerOpenCL,
+                interruptedConsumer,
+                keyUtility,
+                new MockKeyProducer(keyUtility, new Random(1)),
+                bitHelper,
+                new RuntimeStatistics());
+        Semaphore submitSlot = producerOpenCL.getSubmitSlot();
+        submitSlot.acquire();
+        OpenCLGridResult gridResult = new OpenCLGridResults().empty(BigInteger.ONE);
+
+        // act
+        new ProducerOpenCL.ResultReaderRunnable(
+                        gridResult, interruptedConsumer, BigInteger.ONE, producerOpenCL, submitSlot)
+                .run();
+        final boolean interruptStatusKept = Thread.interrupted();
+
+        // assert
+        assertThat(interruptStatusKept, is(true));
+        assertThat(submitSlot.availablePermits(), is(equalTo(ONE_RESULT_READER)));
+        assertThat(producerOpenCL.getLastFailure(), is(instanceOf(InterruptedException.class)));
+    }
+    // </editor-fold>
+
     // <editor-fold defaultstate="collapsed" desc="processSecretBase at the top of the key space">
     /**
      * The last aligned grid below the group order contains n, which the kernel cannot compute. Skipping

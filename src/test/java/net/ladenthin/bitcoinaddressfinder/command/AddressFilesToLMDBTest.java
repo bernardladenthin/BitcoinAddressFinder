@@ -10,13 +10,18 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.core.AppenderBase;
+import com.google.common.util.concurrent.Uninterruptibles;
 import java.io.File;
 import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.time.Duration;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
+import java.util.concurrent.CountDownLatch;
 import net.ladenthin.bitcoinaddressfinder.CommonDataProvider;
 import net.ladenthin.bitcoinaddressfinder.LMDBBase;
 import net.ladenthin.bitcoinaddressfinder.LMDBHandle;
@@ -49,6 +54,9 @@ import org.slf4j.LoggerFactory;
  * Tests the run() and interrupt() methods with parameterized test data from existing test providers.
  */
 public class AddressFilesToLMDBTest extends LMDBBase {
+
+    /** Far longer than an abort that does not wait for the writer needs to reach the close. */
+    private static final Duration HELD_UP_WRITE = Duration.ofMillis(500);
 
     @BeforeEach
     public void init() throws IOException {}
@@ -463,6 +471,60 @@ public class AddressFilesToLMDBTest extends LMDBBase {
             assertThat(logCaptor.getInfoLogs(), not(hasItem(startsWith("finished ("))));
             assertThat(logCaptor.getInfoLogs(), not(hasItem("... import done.")));
         }
+    }
+
+    /**
+     * An aborted import must not close the LMDB environment while the writer is still inside a
+     * transaction: the environment is unmapped by the close, and a write that goes on in it ends the JVM
+     * with an access violation. The write is held up here, in place of the native one, and aborts the
+     * import itself by interrupting the importing thread, so it is certainly in progress at that moment.
+     */
+    @Test
+    public void addressFilesToLMDB_abortedDuringAWrite_closesThePersistenceOnlyAfterTheWriteEnded() throws Exception {
+        // arrange
+        CAddressFilesToLMDB config = new CAddressFilesToLMDB();
+        config.addressesFiles.addAll(writeAddressFilesRoundRobin(base58P2PKHAddresses(), 1, "aborted-write"));
+        config.writeBatchSize = 1;
+        config.lmdbConfigurationWrite = new CLMDBConfigurationWrite();
+        final Thread importingThread = Thread.currentThread();
+        final List<String> events = Collections.synchronizedList(new ArrayList<>());
+        AddressFilesToLMDB importer = new AddressFilesToLMDB(config) {
+            @Override
+            LMDBPersistence createPersistence(
+                    CLMDBConfigurationWrite lmdbConfigurationWrite, PersistenceUtils persistenceUtils) {
+                return new LMDBPersistence(lmdbConfigurationWrite, persistenceUtils) {
+                    @Override
+                    public void init() {}
+
+                    @Override
+                    public void putNewAmounts(List<ByteBuffer> hash160s, List<Coin> amounts) {
+                        events.add("write started");
+                        importingThread.interrupt();
+                        try {
+                            // until the abort has reached this thread; a native write does not notice it
+                            new CountDownLatch(1).await();
+                        } catch (InterruptedException e) {
+                            Thread.currentThread().interrupt();
+                        }
+                        Uninterruptibles.sleepUninterruptibly(HELD_UP_WRITE);
+                        events.add("write ended");
+                    }
+
+                    @Override
+                    public void close() {
+                        events.add("closed");
+                    }
+                };
+            }
+        };
+
+        // act
+        assertThrows(UncheckedIOException.class, importer::run);
+        final boolean interruptStatusKept = Thread.interrupted();
+
+        // assert
+        assertThat(events, contains("write started", "write ended", "closed"));
+        assertThat(interruptStatusKept, is(true));
     }
 
     private List<String> base58P2PKHAddresses() {

@@ -10,6 +10,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Semaphore;
 import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicReference;
 import lombok.ToString;
 import net.ladenthin.bitcoinaddressfinder.configuration.CProducerOpenCL;
 import net.ladenthin.bitcoinaddressfinder.consumer.Consumer;
@@ -62,7 +63,7 @@ public class ProducerOpenCL extends AbstractProducer {
 
     /**
      * All six filter parameters bundled into one record so {@link #setGpuFilter} can publish
-     * them to {@link #initProducer} with a single volatile write, establishing a happens-before
+     * them to {@link #initProducer} with a single atomic write, establishing a happens-before
      * edge between the engine thread (writer) and the producer-init thread (reader).
      *
      * <p>The {@code byte[]} component is intentional: the array is written once by the engine
@@ -71,34 +72,35 @@ public class ProducerOpenCL extends AbstractProducer {
      * from {@code Object} are acceptable for a private, single-use holder that is never compared
      * or stored in a collection.
      */
-    @SuppressWarnings("ArrayRecordComponent")
+    @SuppressWarnings({"ArrayRecordComponent", "java:S6218"})
     private record GpuFilterSnapshot(
             byte[] fingerprints, int seedLo, int seedHi, int segLen, int segLenMask, int segCountLen) {}
 
     /**
      * Filter staged for GPU upload, or {@code null} when no GPU filter is configured.
      * Written by the engine via {@link #setGpuFilter} and read by {@link #initProducer()}.
-     * Volatile so the single-write / single-read ordering is visible across threads.
+     * Atomic so the single-write / single-read ordering is visible across threads.
      */
     @ToString.Exclude
-    private volatile @Nullable GpuFilterSnapshot gpuFilterSnapshot;
+    private final AtomicReference<@Nullable GpuFilterSnapshot> gpuFilterSnapshot = new AtomicReference<>();
 
     /**
      * The Binary Fuse 16 counterpart of {@link GpuFilterSnapshot}. Kept as its own record rather
      * than folding both widths into one type so that a 16-bit payload can never be handed to the
      * 8-bit upload path — that mistake produces silent false negatives, not an exception.
+     * Its identity-based {@code equals}/{@code hashCode} are acceptable as they are there.
      */
-    @SuppressWarnings("ArrayRecordComponent")
+    @SuppressWarnings({"ArrayRecordComponent", "java:S6218"})
     private record GpuFilterSnapshot16(
             short[] fingerprints, int seedLo, int seedHi, int segLen, int segLenMask, int segCountLen) {}
 
     /**
      * Binary Fuse 16 filter staged for GPU upload, or {@code null} when no 16-bit filter is
      * configured. At most one of this and {@link #gpuFilterSnapshot} is ever non-{@code null}.
-     * Volatile for the same single-write / single-read cross-thread visibility reason.
+     * Atomic for the same single-write / single-read cross-thread visibility reason.
      */
     @ToString.Exclude
-    private volatile @Nullable GpuFilterSnapshot16 gpuFilterSnapshot16;
+    private final AtomicReference<@Nullable GpuFilterSnapshot16> gpuFilterSnapshot16 = new AtomicReference<>();
 
     /**
      * Stages a Binary Fuse 8 filter for upload to this producer's GPU at {@link #initProducer()}.
@@ -115,7 +117,7 @@ public class ProducerOpenCL extends AbstractProducer {
      * @param segCountLen  total fingerprint slot count
      */
     public void setGpuFilter(byte[] fingerprints, int seedLo, int seedHi, int segLen, int segLenMask, int segCountLen) {
-        gpuFilterSnapshot = new GpuFilterSnapshot(fingerprints, seedLo, seedHi, segLen, segLenMask, segCountLen);
+        gpuFilterSnapshot.set(new GpuFilterSnapshot(fingerprints, seedLo, seedHi, segLen, segLenMask, segCountLen));
     }
 
     /**
@@ -136,7 +138,7 @@ public class ProducerOpenCL extends AbstractProducer {
      */
     public void setGpuFilter16(
             short[] fingerprints, int seedLo, int seedHi, int segLen, int segLenMask, int segCountLen) {
-        gpuFilterSnapshot16 = new GpuFilterSnapshot16(fingerprints, seedLo, seedHi, segLen, segLenMask, segCountLen);
+        gpuFilterSnapshot16.set(new GpuFilterSnapshot16(fingerprints, seedLo, seedHi, segLen, segLenMask, segCountLen));
     }
 
     /**
@@ -250,7 +252,7 @@ public class ProducerOpenCL extends AbstractProducer {
         OpenCLContext localOpenCLContext = new OpenCLContext(producerOpenCL, bitHelper);
         try {
             localOpenCLContext.init();
-            final GpuFilterSnapshot snapshot = gpuFilterSnapshot;
+            final GpuFilterSnapshot snapshot = gpuFilterSnapshot.get();
             if (snapshot != null) {
                 localOpenCLContext.uploadGpuFilter(
                         snapshot.fingerprints(),
@@ -261,9 +263,9 @@ public class ProducerOpenCL extends AbstractProducer {
                         snapshot.segCountLen());
                 // The GPU copy is now the live one; release the host-side reference so the
                 // fingerprint byte[] (potentially megabytes for large address sets) can be GC'd.
-                gpuFilterSnapshot = null;
+                gpuFilterSnapshot.set(null);
             }
-            final GpuFilterSnapshot16 snapshot16 = gpuFilterSnapshot16;
+            final GpuFilterSnapshot16 snapshot16 = gpuFilterSnapshot16.get();
             if (snapshot16 != null) {
                 localOpenCLContext.uploadGpuFilter16(
                         snapshot16.fingerprints(),
@@ -272,7 +274,7 @@ public class ProducerOpenCL extends AbstractProducer {
                         snapshot16.segLen(),
                         snapshot16.segLenMask(),
                         snapshot16.segCountLen());
-                gpuFilterSnapshot16 = null;
+                gpuFilterSnapshot16.set(null);
             }
         } catch (Exception e) {
             localOpenCLContext.close();
@@ -403,6 +405,9 @@ public class ProducerOpenCL extends AbstractProducer {
                 try {
                     PublicKeyBytes[] publicKeyBytesArray = openCLGridResult.getPublicKeyBytes();
                     consumer.consumeKeys(publicKeyBytesArray, secretBase);
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                    abstractProducer.logErrorInProduceKeys(e, secretBase);
                 } catch (Throwable e) {
                     abstractProducer.logErrorInProduceKeys(e, secretBase);
                 } finally {
