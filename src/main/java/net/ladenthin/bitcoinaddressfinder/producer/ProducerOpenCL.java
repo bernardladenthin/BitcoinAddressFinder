@@ -403,6 +403,9 @@ public class ProducerOpenCL extends AbstractProducer {
                 try {
                     PublicKeyBytes[] publicKeyBytesArray = openCLGridResult.getPublicKeyBytes();
                     consumer.consumeKeys(publicKeyBytesArray, secretBase);
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                    abstractProducer.logErrorInProduceKeys(e, secretBase);
                 } catch (Throwable e) {
                     abstractProducer.logErrorInProduceKeys(e, secretBase);
                 } finally {

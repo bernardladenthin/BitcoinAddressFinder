@@ -221,6 +221,36 @@ public class TuneConfigurationTest extends LMDBBase {
                 contains(BATCH_SIZE_CANDIDATES.toArray(new Integer[0])));
     }
 
+    /**
+     * An interrupt of the sweeping thread is a request to stop, not a property of the arm being
+     * measured. It used to be recorded as an arm "too large for this device", the sweep went on with
+     * the next one, and the interrupt was lost to the caller.
+     */
+    @Test
+    public void run_threadInterrupted_endsTheSweepAndKeepsTheInterruptStatus() {
+        // arrange
+        TuneConfiguration tuneConfiguration = new TuneConfiguration(cpuTuneConfiguration());
+        final boolean interruptStatusKept;
+
+        try (LogCaptor logCaptor = LogCaptor.forClass(TuneConfiguration.class)) {
+            // act -- the first measurement window is the first thing that notices the status
+            Thread.currentThread().interrupt();
+            try {
+                tuneConfiguration.run();
+            } finally {
+                interruptStatusKept = Thread.interrupted();
+            }
+
+            // assert
+            assertThat(logCaptor.getErrorLogs(), is(empty()));
+        }
+        assertThat(interruptStatusKept, is(true));
+        List<TuneConfiguration.ArmResult> results = tuneConfiguration.getResults();
+        assertThat(results, hasSize(1));
+        assertThat(results.get(0).succeeded(), is(false));
+        assertThat(tuneConfiguration.getWinner(), is(nullValue()));
+    }
+
     @Test
     public void run_cpuProducerWithoutDatabase_winnerIsOneOfTheSweptCandidates() {
         // arrange

@@ -459,9 +459,28 @@ public class TuneConfiguration implements Runnable, Interruptable {
             // would otherwise fold all 40-odd rows onto one line separated by " | ".
             new MultilineLogger().info(LOGGER, buildReport(templates.get(0)));
         } finally {
+            tearDown(finder, consumer, producerExecutor);
+        }
+    }
+
+    /**
+     * Stops what a sweep started. The waits run with the interrupt status of this thread clear, which is
+     * restored afterwards, as in {@link #releaseArmProducer(Producer, ProducerReleaser)}.
+     *
+     * @param finder           the finder holding the key producers
+     * @param consumer         the consumer
+     * @param producerExecutor the executor the arms' producers ran on
+     */
+    private static void tearDown(Interruptable finder, Interruptable consumer, ExecutorService producerExecutor) {
+        final boolean threadInterrupted = Thread.interrupted();
+        try {
             finder.interrupt();
             consumer.interrupt();
             producerExecutor.shutdownNow();
+        } finally {
+            if (threadInterrupted) {
+                Thread.currentThread().interrupt();
+            }
         }
     }
 
@@ -825,6 +844,13 @@ public class TuneConfiguration implements Runnable, Interruptable {
                     addressesCheckedPerSecond,
                     elapsedSeconds,
                     producer.getLastFailure());
+        } catch (InterruptedException e) {
+            // Says nothing about this arm: somebody wants this thread to stop. The status is restored for
+            // the caller, and the sweep ends here, since every further measurement window would fail at once.
+            Thread.currentThread().interrupt();
+            interrupt();
+            return new ArmResult(
+                    batchSizeInBits, keysPerWorkItem, 0.0d, 0.0d, 0.0d, "interrupted during the measurement");
         } catch (Exception | OutOfMemoryError e) {
             // A grid that is too large for the device is an expected outcome, not a fatal one: the
             // sweep deliberately probes high batchSizeInBits values up to the framework cap
@@ -866,7 +892,9 @@ public class TuneConfiguration implements Runnable, Interruptable {
     }
 
     /**
-     * Stops an arm's producer and releases it, unless it is still running after the wait.
+     * Stops an arm's producer and releases it, unless it is still running after the wait. The wait runs
+     * with the interrupt status of this thread clear, which is restored afterwards: with it set, the wait
+     * would end at once and the producer would count as still running.
      *
      * @param producer the arm's producer
      * @param releaser the releaser of this run's arm producers
@@ -877,8 +905,15 @@ public class TuneConfiguration implements Runnable, Interruptable {
         // ProducerReleaser interrupts, waits, and leaves a producer that is still running unreleased:
         // freeing its kernel, queue and buffers while it may still use them inside the driver is
         // worse than leaking them (F156). It only logs that; the caller needs to know, to stop.
-        releaser.release(List.of(producer));
-        return producer.getState() != ProducerState.RUNNING;
+        final boolean threadInterrupted = Thread.interrupted();
+        try {
+            releaser.release(List.of(producer));
+            return producer.getState() != ProducerState.RUNNING;
+        } finally {
+            if (threadInterrupted) {
+                Thread.currentThread().interrupt();
+            }
+        }
     }
 
     /**

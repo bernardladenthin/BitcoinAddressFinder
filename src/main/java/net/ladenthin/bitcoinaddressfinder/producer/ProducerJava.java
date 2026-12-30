@@ -53,7 +53,10 @@ public class ProducerJava extends AbstractProducer {
         try {
             PublicKeyBytes[] publicKeyBytesArray = createGrid(secretBase);
             consumer.consumeKeys(publicKeyBytesArray, secretBase);
-        } catch (Exception e) {
+        } catch (InterruptedException e) {
+            stopAfterThreadInterrupt();
+            logErrorInProduceKeys(e, secretBase);
+        } catch (RuntimeException e) {
             logErrorInProduceKeys(e, secretBase);
         }
     }
@@ -73,9 +76,22 @@ public class ProducerJava extends AbstractProducer {
             }
             // Independent secrets, so there is no common base to report.
             consumer.consumeKeys(publicKeyBytesArray, null);
-        } catch (Exception e) {
+        } catch (InterruptedException e) {
+            stopAfterThreadInterrupt();
+            logErrorInProduceKeys(e);
+        } catch (RuntimeException e) {
             logErrorInProduceKeys(e);
         }
+    }
+
+    /**
+     * Restores the interrupt status of this thread and ends the run. With the status set, every further
+     * hand-over to the consumer fails at once, so a producer that went on would take secret after secret
+     * from its source and check none of them.
+     */
+    private void stopAfterThreadInterrupt() {
+        Thread.currentThread().interrupt();
+        interrupt();
     }
 
     /**
